@@ -248,7 +248,7 @@ proptest! {
         let a = FieldElement::deserialize_reduce(&bytes);
         let is_zero = bool::from(a.eq(&FieldElement::ZERO));
         let square = a.sqr();
-        let (root, is_square) = square.isr();
+        let super::InverseSquareRoot { root, is_square } = square.isr();
         let expected = if is_zero { FieldElement::ZERO } else { FieldElement::ONE };
         prop_assert_eq!(bool::from(is_square), !is_zero);
         prop_assert_eq!(root.sqr().mul(&square).serialize(), expected.serialize());
@@ -259,7 +259,7 @@ proptest! {
         let a = FieldElement::deserialize_reduce(&bytes);
         prop_assume!(!bool::from(a.eq(&FieldElement::ZERO)));
         let non_square = a.sqr().mul_qnr();
-        let (root, is_square) = non_square.isr();
+        let super::InverseSquareRoot { root, is_square } = non_square.isr();
         prop_assert!(!bool::from(is_square));
         prop_assert_eq!(
             root.sqr().mul(&non_square).serialize(),

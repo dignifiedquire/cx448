@@ -3,12 +3,13 @@ use checkct_macros::checkct;
 use core::hint::black_box;
 use cx448::{
     eddsa::{
-        Keypair, Mode, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
+        Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
+        decaf_ed448_derive_public_key,
     },
     elligator::Hint,
     field::FieldElement,
     point::{
-        DECAF_X448_BASE_POINT, Identity, Point, Precomputed, decaf_x448,
+        DECAF_X448_BASE_POINT, Identity, Point, Precomputed, XCoordinate, XPrivateKey, decaf_x448,
         decaf_x448_derive_public_key,
     },
     scalar::Scalar,
@@ -150,27 +151,30 @@ probe!(
     Point::direct_scalarmul(&public_bytes(), &secret_scalar(), Identity::Allow)
 );
 
-probe!(x448, decaf_x448(&public_bytes(), &secret_bytes()));
+probe!(
+    x448,
+    decaf_x448(&XCoordinate(public_bytes()), &XPrivateKey(secret_bytes()))
+);
 probe!(
     x448_base,
-    decaf_x448(&DECAF_X448_BASE_POINT, &secret_bytes())
+    decaf_x448(&DECAF_X448_BASE_POINT, &XPrivateKey(secret_bytes()))
 );
 probe!(
     x448_derive_public_key,
-    decaf_x448_derive_public_key(&secret_bytes())
+    decaf_x448_derive_public_key(&XPrivateKey(secret_bytes()))
 );
 
 probe!(
     ed448_derive_public_key,
-    decaf_ed448_derive_public_key(&secret_bytes())
+    decaf_ed448_derive_public_key(&PrivateKey(secret_bytes()))
 );
 probe!(
     ed448_convert_private_key_to_x448,
-    decaf_ed448_convert_private_key_to_x448(&secret_bytes())
+    decaf_ed448_convert_private_key_to_x448(&PrivateKey(secret_bytes()))
 );
 probe!(
     ed448_keypair_sign,
-    Keypair::decaf_ed448_derive_keypair(&secret_bytes()).decaf_ed448_keypair_sign(
+    Keypair::decaf_ed448_derive_keypair(&PrivateKey(secret_bytes())).decaf_ed448_keypair_sign(
         &public_bytes::<32>(),
         Mode::Ed448,
         &[]
@@ -178,7 +182,7 @@ probe!(
 );
 probe!(
     ed448_keypair_sign_prehashed_with_context,
-    Keypair::decaf_ed448_derive_keypair(&secret_bytes()).decaf_ed448_keypair_sign(
+    Keypair::decaf_ed448_derive_keypair(&PrivateKey(secret_bytes())).decaf_ed448_keypair_sign(
         &public_bytes::<64>(),
         Mode::Ed448ph,
         &public_bytes::<8>()

@@ -5,7 +5,7 @@ extern crate std;
 use serde::Deserialize;
 use std::{fs::File, vec::Vec};
 
-use super::super::decaf_x448;
+use super::super::{XCoordinate, XPrivateKey, decaf_x448};
 
 #[derive(Deserialize)]
 struct TestFile {
@@ -73,7 +73,9 @@ fn x448_agrees_with_wycheproof() {
         };
         assert_ne!(test.result, ExpectedResult::Invalid, "tcId {}", test.id);
 
-        let shared: Option<[u8; 56]> = decaf_x448(&public, &private).into();
+        let shared: Option<XCoordinate> =
+            decaf_x448(&XCoordinate(public), &XPrivateKey(private)).into();
+        let shared = shared.map(|shared| shared.0);
         assert_eq!(
             shared.is_none(),
             test.flags.contains(&Flag::ZeroSharedSecret),

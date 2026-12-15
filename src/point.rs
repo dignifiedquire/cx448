@@ -20,7 +20,7 @@ mod tables;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::{
-    field::{FieldElement, SER_BYTES},
+    field::{FieldElement, InverseSquareRoot, SER_BYTES},
     scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word},
 };
 
@@ -66,11 +66,32 @@ pub const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
 /// The bytes of an Ed448 private key.
 pub const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
 
+/// The u-coordinate of a point of Curve448 as X448 encodes it: a public key or a shared
+/// secret.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct XCoordinate(pub [u8; X_PUBLIC_BYTES]);
+
+/// An X448 private key.
+#[allow(missing_copy_implementations, reason = "it holds a private key")]
+#[derive(Clone)]
+pub struct XPrivateKey(pub [u8; X_PRIVATE_BYTES]);
+
+impl core::fmt::Debug for XPrivateKey {
+    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+        f.debug_struct("XPrivateKey").finish_non_exhaustive()
+    }
+}
+
+/// The encoding of a point of Ed448 that RFC 8032 defines: a public key, or the first half
+/// of a signature.
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
+pub struct EddsaPoint(pub [u8; DECAF_EDDSA_448_PUBLIC_BYTES]);
+
 /// The u-coordinate of the X448 base point.
-pub const DECAF_X448_BASE_POINT: [u8; X_PUBLIC_BYTES] = {
+pub const DECAF_X448_BASE_POINT: XCoordinate = {
     let mut base = [0; X_PUBLIC_BYTES];
     base[0] = 5;
-    base
+    XCoordinate(base)
 };
 
 /// `d` of Ed448-Goldilocks.
@@ -443,7 +464,7 @@ impl Point {
         // -x^2 * (a-d) * num
         let t2 = t1.mulw::<{ -1 - TWISTED_D }>();
         // t1 = isr
-        let (t1, _) = t2.isr();
+        let t1 = t2.isr().root;
         // t2 = ratio
         let t2 = t1.mul(&t3);
         let t4 = t2.mul(&RISTRETTO_FACTOR);
@@ -491,7 +512,10 @@ impl Point {
         // tmp2 = num*den^2
         let tmp2 = num.mul(&tmp);
         // isr = 1/sqrt(num*den^2)
-        let (isr, is_square) = tmp2.isr();
+        let InverseSquareRoot {
+            root: isr,
+            is_square,
+        } = tmp2.isr();
         succ &= is_square;
         // isr*den
         let tmp = isr.mul(&den);
@@ -1055,7 +1079,7 @@ impl Point {
     /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
     pub fn point_mul_by_ratio_and_encode_like_eddsa(
         &self,
-    ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
+    ) -> EddsaPoint {
         // The point is now on the twisted curve. Move it to untwisted.
         let q = self;
 
@@ -1084,15 +1108,15 @@ impl Point {
         let (ser, last) = enc.split_at_mut(SER_BYTES);
         ser.copy_from_slice(&x.serialize());
         last[0] |= 0x80 & t.lobit().unwrap_u8().wrapping_neg();
-        enc
+        EddsaPoint(enc)
     }
 
     /// Returns the point with the given Ed448 encoding, mapped to the twisted curve, and
     /// whether the encoding is valid.
     pub fn point_decode_like_eddsa_and_mul_by_ratio(
-        enc: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+        enc: &EddsaPoint,
     ) -> CtOption<Self> {
-        let mut enc2 = *enc;
+        let mut enc2 = enc.0;
 
         let low = !(enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] & 0x80).ct_eq(&0);
         enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] &= !0x80;
@@ -1114,7 +1138,7 @@ impl Point {
 
         let x = z.mul(&t);
         // 1/sqrt(num * denom)
-        let (t, is_square) = x.isr();
+        let InverseSquareRoot { root: t, is_square } = x.isr();
         succ &= is_square;
 
         // sqrt(num / denom)
@@ -1145,7 +1169,7 @@ impl Point {
     }
 
     /// Returns the X448 encoding of `2 * self`, mapped to Curve448.
-    pub fn point_mul_by_ratio_and_encode_like_x448(&self) -> [u8; X_PUBLIC_BYTES] {
+    pub fn point_mul_by_ratio_and_encode_like_x448(&self) -> XCoordinate {
         let q = self;
         // 1/x
         let t = q.x.invert();
@@ -1153,7 +1177,7 @@ impl Point {
         let z = t.mul(&q.y);
         // (y/x)^2
         let y = z.sqr();
-        y.serialize()
+        XCoordinate(y.serialize())
     }
 
     /// Returns the odd multiples `working, 3 * working, ...`, `2^tbits` of them.
@@ -1304,6 +1328,13 @@ impl zeroize::Zeroize for Point {
 }
 
 #[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for XPrivateKey {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for Niels {
     fn zeroize(&mut self) {
         self.a.zeroize();
@@ -1325,11 +1356,11 @@ impl zeroize::Zeroize for PNiels {
 /// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
 /// it is nonzero.
 pub fn decaf_x448(
-    base: &[u8; X_PUBLIC_BYTES],
-    scalar: &[u8; X_PRIVATE_BYTES],
-) -> CtOption<[u8; X_PUBLIC_BYTES]> {
+    base: &XCoordinate,
+    scalar: &XPrivateKey,
+) -> CtOption<XCoordinate> {
     // The field fills its bytes, so no bit of the input x-coordinate is masked off.
-    let x1 = FieldElement::deserialize_reduce(base);
+    let x1 = FieldElement::deserialize_reduce(&base.0);
     let mut x2 = FieldElement::ONE;
     let mut z2 = FieldElement::ZERO;
     let mut x3 = x1;
@@ -1338,7 +1369,7 @@ pub fn decaf_x448(
     let mut swap = Choice::from(0);
 
     for t in (0..X_PRIVATE_BITS).rev() {
-        let mut sb = scalar[t / 8];
+        let mut sb = scalar.0[t / 8];
 
         // Scalar conditioning
         if t / 8 == 0 {
@@ -1382,15 +1413,15 @@ pub fn decaf_x448(
     let z2 = z2.invert();
     let x1 = x2.mul(&z2);
     let nz = !x1.eq(&FieldElement::ZERO);
-    CtOption::new(x1.serialize(), nz)
+    CtOption::new(XCoordinate(x1.serialize()), nz)
 }
 
 /// Returns the X448 public key of the point with the given Ed448 encoding.
 pub fn decaf_ed448_convert_public_key_to_x448(
-    ed: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
-) -> [u8; X_PUBLIC_BYTES] {
+    ed: &EddsaPoint,
+) -> XCoordinate {
     let mut ser = [0; SER_BYTES];
-    ser.copy_from_slice(&ed[..SER_BYTES]);
+    ser.copy_from_slice(&ed.0[..SER_BYTES]);
     let y = FieldElement::deserialize_reduce(&ser);
 
     // u = y^2 * (1-dy^2) / (1-y^2)
@@ -1401,18 +1432,18 @@ pub fn decaf_ed448_convert_public_key_to_x448(
     let d = n.mulw::<{ EDWARDS_D }>(); // dy^2
     let d = FieldElement::ONE.sub(&d); // 1-dy^2
     let n = y.mul(&d); // y^2 * (1-dy^2) / (1-y^2)
-    n.serialize()
+    XCoordinate(n.serialize())
 }
 
 /// Returns the X448 public key of `scalar`.
-pub fn decaf_x448_generate_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+pub fn decaf_x448_generate_key(scalar: &XPrivateKey) -> XCoordinate {
     decaf_x448_derive_public_key(scalar)
 }
 
 /// Returns the X448 public key of `scalar`.
-pub fn decaf_x448_derive_public_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+pub fn decaf_x448_derive_public_key(scalar: &XPrivateKey) -> XCoordinate {
     // Scalar conditioning
-    let mut scalar2 = *scalar;
+    let mut scalar2 = scalar.0;
     scalar2[0] &= COFACTOR.wrapping_neg();
 
     scalar2[X_PRIVATE_BYTES - 1] &= !(0xffu8 << ((X_PRIVATE_BITS + 7) % 8));

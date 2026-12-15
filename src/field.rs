@@ -22,6 +22,16 @@ pub const SER_BYTES: usize = 56;
 /// The low bits of a limb.
 const LIMB_MASK: Word = (1 << LIMB_BITS) - 1;
 
+/// The result of [`FieldElement::isr`] for an input `x`.
+#[derive(Clone, Copy, Debug)]
+pub struct InverseSquareRoot {
+    /// `a` with `a^2 * x = 1` if `x` is a nonzero square, with `a^2 * x = -1` if `x` is not a
+    /// square, and zero if `x` is zero.
+    pub root: FieldElement,
+    /// Whether `x` is a nonzero square.
+    pub is_square: Choice,
+}
+
 /// An element of the field of integers modulo `p = 2^448 - 2^224 - 1`.
 #[derive(Clone, Copy, Debug)]
 pub struct FieldElement(Limbs);
@@ -141,10 +151,8 @@ impl FieldElement {
         if W > 0 { c } else { Self::ZERO.sub(&c) }
     }
 
-    /// Returns `a` with `a^2 * self = 1`, and whether such an `a` exists.
-    ///
-    /// For a non-square `self`, `a^2 * self = -1`. For zero, `a` is zero.
-    pub fn isr(&self) -> (Self, Choice) {
+    /// Returns the inverse square root of `self`, and whether `self` has one.
+    pub fn isr(&self) -> InverseSquareRoot {
         let x = self;
         let l1 = x.sqr();
         let l2 = x.mul(&l1);
@@ -172,14 +180,17 @@ impl FieldElement {
         let l1 = l2.mul(&l0);
         let l2 = l1.sqr();
         let l0 = l2.mul(x);
-        (l1, l0.eq(&Self::ONE))
+        InverseSquareRoot {
+            root: l1,
+            is_square: l0.eq(&Self::ONE),
+        }
     }
 
     /// Returns `1 / self`, or zero for zero.
     pub fn invert(&self) -> Self {
         let t1 = self.sqr();
         // +-1/sqrt(x^2) = +-1/x
-        let (t2, _) = t1.isr();
+        let t2 = t1.isr().root;
         let t1 = t2.sqr();
         t1.mul(self)
     }

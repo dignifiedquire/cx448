@@ -10,10 +10,10 @@ use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
     eddsa::{
-        EDDSA_PREHASH_BYTES, Keypair, Mode, SigningError, decaf_ed448_verify,
+        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SigningError, decaf_ed448_verify,
         decaf_ed448_verify_prehash,
     },
-    point::Point,
+    point::{EddsaPoint, Point},
 };
 
 /// The bytes of an Ed448 private key.
@@ -30,7 +30,7 @@ pub type SignatureBytes = [u8; 114];
 
 /// An Ed448 signature.
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub struct Signature(SignatureBytes);
+pub struct Signature(eddsa::Signature);
 
 impl Signature {
     /// The bytes of a signature.
@@ -39,27 +39,25 @@ impl Signature {
     /// Returns the signature with the given bytes.
     #[must_use]
     pub fn from_bytes(bytes: &SignatureBytes) -> Self {
-        Self(*bytes)
+        Self(eddsa::Signature::from_bytes(bytes))
     }
 
     /// Returns the bytes of the signature.
     #[must_use]
     pub fn to_bytes(&self) -> SignatureBytes {
-        self.0
+        self.0.to_bytes()
     }
 
     /// Returns the first half of the signature, the encoded point `R`.
     #[must_use]
     pub fn r_bytes(&self) -> &[u8; 57] {
-        let (r, _) = self.0.split_first_chunk::<57>().unwrap_or((&[0; 57], &[]));
-        r
+        &self.0.r.0
     }
 
     /// Returns the second half of the signature, the encoded scalar `S`.
     #[must_use]
     pub fn s_bytes(&self) -> &[u8; 57] {
-        let (_, s) = self.0.split_last_chunk::<57>().unwrap_or((&[], &[0; 57]));
-        s
+        &self.0.s
     }
 }
 
@@ -68,14 +66,14 @@ impl TryFrom<&[u8]> for Signature {
 
     fn try_from(bytes: &[u8]) -> Result<Self, SigningError> {
         SignatureBytes::try_from(bytes)
-            .map(Self)
+            .map(|bytes| Self::from_bytes(&bytes))
             .map_err(|_| SigningError::InvalidSignatureLength)
     }
 }
 
 impl From<SignatureBytes> for Signature {
     fn from(bytes: SignatureBytes) -> Self {
-        Self(bytes)
+        Self::from_bytes(&bytes)
     }
 }
 
@@ -91,7 +89,6 @@ impl fmt::Debug for Signature {
 /// An Ed448 private key together with its public key.
 #[derive(Clone)]
 pub struct SigningKey {
-    secret: SecretKey,
     keypair: Keypair,
 }
 
@@ -107,26 +104,27 @@ impl SigningKey {
     /// Returns the bytes of the private key.
     #[must_use]
     pub fn to_bytes(&self) -> SecretKey {
-        self.secret
+        self.keypair.private_key().0
     }
 
     /// Returns the bytes of the private key.
     #[must_use]
     pub fn as_bytes(&self) -> &SecretKey {
-        &self.secret
+        &self.keypair.private_key().0
     }
 
     /// Returns the public key.
     #[must_use]
     pub fn verifying_key(&self) -> VerifyingKey {
-        VerifyingKey(self.keypair.decaf_ed448_keypair_extract_public_key())
+        VerifyingKey(*self.keypair.public_key())
     }
 
     /// Returns the signature of `message` with an empty context, the "Ed448" mode.
     #[must_use]
     pub fn sign_raw(&self, message: &[u8]) -> Signature {
         // An empty context is never too long.
-        self.sign_ctx(&[], message).unwrap_or(Signature([0; 114]))
+        self.sign_ctx(&[], message)
+            .unwrap_or(Signature::from_bytes(&[0; 114]))
     }
 
     /// Returns the signature of `message` with `context`, the "Ed448" mode.
@@ -182,8 +180,7 @@ impl From<SecretKey> for SigningKey {
 impl From<&SecretKey> for SigningKey {
     fn from(secret: &SecretKey) -> Self {
         Self {
-            secret: *secret,
-            keypair: Keypair::decaf_ed448_derive_keypair(secret),
+            keypair: Keypair::decaf_ed448_derive_keypair(&PrivateKey(*secret)),
         }
     }
 }
@@ -200,7 +197,7 @@ impl TryFrom<&[u8]> for SigningKey {
 
 impl ConstantTimeEq for SigningKey {
     fn ct_eq(&self, other: &Self) -> Choice {
-        self.secret.ct_eq(&other.secret)
+        self.as_bytes().ct_eq(other.as_bytes())
     }
 }
 
@@ -223,7 +220,6 @@ impl fmt::Debug for SigningKey {
 #[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for SigningKey {
     fn zeroize(&mut self) {
-        self.secret.zeroize();
         self.keypair.zeroize();
     }
 }
@@ -240,7 +236,7 @@ impl zeroize::ZeroizeOnDrop for SigningKey {}
 
 /// An Ed448 public key.
 #[derive(Clone, Copy, Eq, PartialEq)]
-pub struct VerifyingKey(PointBytes);
+pub struct VerifyingKey(EddsaPoint);
 
 impl VerifyingKey {
     /// Returns the public key with the given bytes.
@@ -249,9 +245,10 @@ impl VerifyingKey {
     ///
     /// If the bytes do not encode a point of the curve.
     pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SigningError> {
-        let point = Point::point_decode_like_eddsa_and_mul_by_ratio(bytes);
+        let encoding = EddsaPoint(*bytes);
+        let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&encoding);
         if bool::from(point.is_some()) {
-            Ok(Self(*bytes))
+            Ok(Self(encoding))
         } else {
             Err(SigningError::InvalidPublicKeyBytes)
         }
@@ -260,13 +257,13 @@ impl VerifyingKey {
     /// Returns the bytes of the public key.
     #[must_use]
     pub fn to_bytes(&self) -> PointBytes {
-        self.0
+        self.0.0
     }
 
     /// Returns the bytes of the public key.
     #[must_use]
     pub fn as_bytes(&self) -> &PointBytes {
-        &self.0
+        &self.0.0
     }
 
     /// Verifies `signature` on `message` with an empty context, the "Ed448" mode.
@@ -339,7 +336,7 @@ impl VerifyingKey {
 
 impl AsRef<[u8]> for VerifyingKey {
     fn as_ref(&self) -> &[u8] {
-        &self.0
+        &self.0.0
     }
 }
 
@@ -360,6 +357,6 @@ impl TryFrom<&[u8]> for VerifyingKey {
 
 impl fmt::Debug for VerifyingKey {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("VerifyingKey").field(&self.0).finish()
+        f.debug_tuple("VerifyingKey").field(&self.0.0).finish()
     }
 }

@@ -7,7 +7,7 @@
 use subtle::{Choice, CtOption};
 
 use crate::{
-    field::{FieldElement, SER_BYTES},
+    field::{FieldElement, InverseSquareRoot, SER_BYTES},
     point::Point,
 };
 
@@ -68,7 +68,10 @@ impl Point {
 
         // e = +-sqrt(1/ND) or +-r0 * sqrt(qnr/ND)
         let a = c.mul(&n);
-        let (b, square) = a.isr();
+        let InverseSquareRoot {
+            root: b,
+            is_square: square,
+        } = a.isr();
         let c = FieldElement::cond_sel(&r0, &FieldElement::ONE, square); // r? = square ? 1 : r0
         let e = b.mul(&c);
 
@@ -133,7 +136,10 @@ impl Point {
         FieldElement::cond_swap(&mut a, &mut b, sgn_s);
         let c = b.mul_qnr();
         let b = c.mul(&a);
-        let (c, mut succ) = b.isr();
+        let InverseSquareRoot {
+            root: c,
+            is_square: mut succ,
+        } = b.isr();
         succ |= b.eq(&FieldElement::ZERO);
         let b = c.mul(&a);
 

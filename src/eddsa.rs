@@ -14,8 +14,8 @@ use subtle::ConstantTimeEq;
 
 use crate::{
     point::{
-        DECAF_EDDSA_448_PRIVATE_BYTES, DECAF_EDDSA_448_PUBLIC_BYTES, Point, Precomputed,
-        X_PRIVATE_BYTES,
+        DECAF_EDDSA_448_PRIVATE_BYTES, DECAF_EDDSA_448_PUBLIC_BYTES, EddsaPoint, Point,
+        Precomputed, XPrivateKey,
     },
     scalar::{SCALAR_SER_BYTES, Scalar},
 };
@@ -83,19 +83,62 @@ impl fmt::Display for SigningError {
 
 impl core::error::Error for SigningError {}
 
+/// An Ed448 private key: the seed that the secret scalar and the nonce prefix come from.
+#[allow(missing_copy_implementations, reason = "it holds a private key")]
+#[derive(Clone)]
+pub struct PrivateKey(pub [u8; DECAF_EDDSA_448_PRIVATE_BYTES]);
+
+impl fmt::Debug for PrivateKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("PrivateKey").finish_non_exhaustive()
+    }
+}
+
+/// An Ed448 signature: the encoded point `R` and the encoded scalar `S`.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Signature {
+    /// The encoded point `R`.
+    pub r: EddsaPoint,
+    /// The encoded scalar `S`, whose last byte is zero.
+    pub s: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
+}
+
+impl Signature {
+    /// Returns the signature with the given bytes.
+    pub fn from_bytes(bytes: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES]) -> Self {
+        let mut signature = Self {
+            r: EddsaPoint([0; DECAF_EDDSA_448_PUBLIC_BYTES]),
+            s: [0; DECAF_EDDSA_448_PRIVATE_BYTES],
+        };
+        let (r, s) = bytes.split_at(DECAF_EDDSA_448_PUBLIC_BYTES);
+        signature.r.0.copy_from_slice(r);
+        signature.s.copy_from_slice(s);
+        signature
+    }
+
+    /// Returns the bytes of the signature.
+    pub fn to_bytes(self) -> [u8; DECAF_EDDSA_448_SIGNATURE_BYTES] {
+        let mut bytes = [0; DECAF_EDDSA_448_SIGNATURE_BYTES];
+        let (r, s) = bytes.split_at_mut(DECAF_EDDSA_448_PUBLIC_BYTES);
+        r.copy_from_slice(&self.r.0);
+        s.copy_from_slice(&self.s);
+        bytes
+    }
+}
+
 /// A private key and its public key.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
 #[derive(Clone, Debug)]
 pub struct Keypair {
-    privkey: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-    pubkey: [u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    privkey: PrivateKey,
+    pubkey: EddsaPoint,
 }
 
 #[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for Keypair {
     fn zeroize(&mut self) {
-        self.privkey.zeroize();
-        self.pubkey.zeroize();
+        self.privkey.0.zeroize();
+        self.pubkey.0.zeroize();
     }
 }
 
@@ -164,19 +207,19 @@ pub fn decaf_ed448_prehash_init() -> Shake256 {
 
 /// Returns the X448 private key of an Ed448 private key.
 pub fn decaf_ed448_convert_private_key_to_x448(
-    ed: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-) -> [u8; X_PRIVATE_BYTES] {
+    ed: &PrivateKey,
+) -> XPrivateKey {
     // pass the private key through hash_hash function
     // and keep the first DECAF_X448_PRIVATE_BYTES bytes
-    hash_hash(ed)
+    XPrivateKey(hash_hash(&ed.0))
 }
 
 /// Returns the public key of `privkey`.
 pub fn decaf_ed448_derive_public_key(
-    privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
+    privkey: &PrivateKey,
+) -> EddsaPoint {
     // only this much used for keygen
-    let mut secret_scalar_ser: [u8; DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(privkey);
+    let mut secret_scalar_ser: [u8; DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(&privkey.0);
     clamp(&mut secret_scalar_ser);
 
     let mut secret_scalar = Scalar::decode_long(&secret_scalar_ser);
@@ -195,14 +238,14 @@ pub fn decaf_ed448_derive_public_key(
 }
 
 fn decaf_ed448_sign_internal(
-    privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-    pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    privkey: &PrivateKey,
+    pubkey: &EddsaPoint,
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], SigningError> {
+) -> Result<Signature, SigningError> {
     // Schedule the secret key
-    let mut expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(privkey);
+    let mut expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(&privkey.0);
     let (secret_scalar_ser, seed) = expanded.split_at(DECAF_EDDSA_448_PRIVATE_BYTES);
     let mut clamped = [0; DECAF_EDDSA_448_PRIVATE_BYTES];
     clamped.copy_from_slice(secret_scalar_ser);
@@ -237,8 +280,8 @@ fn decaf_ed448_sign_internal(
 
     // Compute the challenge
     let mut hash = hash_init_with_dom(mode, context)?;
-    hash.update(&nonce_point);
-    hash.update(pubkey);
+    hash.update(&nonce_point.0);
+    hash.update(&pubkey.0);
     hash.update(message);
     let challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
     let challenge_scalar = Scalar::decode_long(&challenge);
@@ -246,11 +289,9 @@ fn decaf_ed448_sign_internal(
     let challenge_scalar = challenge_scalar.mul(&secret_scalar);
     let challenge_scalar = challenge_scalar.add(&nonce_scalar);
 
-    let mut signature = [0; DECAF_EDDSA_448_SIGNATURE_BYTES];
-    let (r, s) = signature.split_at_mut(DECAF_EDDSA_448_PUBLIC_BYTES);
-    r.copy_from_slice(&nonce_point);
+    let mut s = [0; DECAF_EDDSA_448_PRIVATE_BYTES];
     s[..SCALAR_SER_BYTES].copy_from_slice(&challenge_scalar.encode());
-    Ok(signature)
+    Ok(Signature { r: nonce_point, s })
 }
 
 /// Returns the signature of `message` under `privkey`, whose public key is `pubkey`.
@@ -259,14 +300,14 @@ fn decaf_ed448_sign_internal(
 ///
 /// If `pubkey` is not the public key of `privkey`, or `context` is longer than 255 bytes.
 pub fn decaf_ed448_sign(
-    privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-    pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    privkey: &PrivateKey,
+    pubkey: &EddsaPoint,
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], SigningError> {
+) -> Result<Signature, SigningError> {
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
-    if !bool::from(rederived_pubkey.ct_eq(pubkey)) {
+    if !bool::from(rederived_pubkey.0.ct_eq(&pubkey.0)) {
         return Err(SigningError::MismatchedPublicKey);
     }
     decaf_ed448_sign_internal(privkey, &rederived_pubkey, message, mode, context)
@@ -278,15 +319,15 @@ pub fn decaf_ed448_sign(
 ///
 /// If `pubkey` is not the public key of `privkey`, or `context` is longer than 255 bytes.
 pub fn decaf_ed448_sign_prehash(
-    privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-    pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    privkey: &PrivateKey,
+    pubkey: &EddsaPoint,
     hash: &Shake256,
     context: &[u8],
-) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], SigningError> {
+) -> Result<Signature, SigningError> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
 
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
-    if !bool::from(rederived_pubkey.ct_eq(pubkey)) {
+    if !bool::from(rederived_pubkey.0.ct_eq(&pubkey.0)) {
         return Err(SigningError::MismatchedPublicKey);
     }
 
@@ -294,12 +335,20 @@ pub fn decaf_ed448_sign_prehash(
 }
 
 impl Keypair {
+    /// Returns the private key.
+    pub fn private_key(&self) -> &PrivateKey {
+        &self.privkey
+    }
+
+    /// Returns the public key.
+    pub fn public_key(&self) -> &EddsaPoint {
+        &self.pubkey
+    }
+
     /// Returns the key pair of `privkey`.
-    pub fn decaf_ed448_derive_keypair(
-        privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
-    ) -> Self {
+    pub fn decaf_ed448_derive_keypair(privkey: &PrivateKey) -> Self {
         Self {
-            privkey: *privkey,
+            privkey: privkey.clone(),
             pubkey: decaf_ed448_derive_public_key(privkey),
         }
     }
@@ -307,15 +356,15 @@ impl Keypair {
     /// Returns the public key.
     pub fn decaf_ed448_keypair_extract_public_key(
         &self,
-    ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
+    ) -> EddsaPoint {
         self.pubkey
     }
 
     /// Returns the private key.
     pub fn decaf_ed448_keypair_extract_private_key(
         &self,
-    ) -> [u8; DECAF_EDDSA_448_PRIVATE_BYTES] {
-        self.privkey
+    ) -> PrivateKey {
+        self.privkey.clone()
     }
 
     /// Returns the signature of `message`.
@@ -328,7 +377,7 @@ impl Keypair {
         message: &[u8],
         mode: Mode,
         context: &[u8],
-    ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], SigningError> {
+    ) -> Result<Signature, SigningError> {
         decaf_ed448_sign_internal(&self.privkey, &self.pubkey, message, mode, context)
     }
 
@@ -341,7 +390,7 @@ impl Keypair {
         &self,
         hash: &Shake256,
         context: &[u8],
-    ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], SigningError> {
+    ) -> Result<Signature, SigningError> {
         let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
         decaf_ed448_sign_internal(&self.privkey, &self.pubkey, &hash_output, Mode::Ed448ph, context)
     }
@@ -353,36 +402,32 @@ impl Keypair {
 ///
 /// If the signature does not verify.
 pub fn decaf_ed448_verify(
-    signature: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES],
-    pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    signature: &Signature,
+    pubkey: &EddsaPoint,
     message: &[u8],
     mode: Mode,
     context: &[u8],
 ) -> Result<(), SigningError> {
-    let (r, s) = signature.split_at(DECAF_EDDSA_448_PUBLIC_BYTES);
-    let mut r_bytes = [0; DECAF_EDDSA_448_PUBLIC_BYTES];
-    r_bytes.copy_from_slice(r);
-
     let pk_point = Point::point_decode_like_eddsa_and_mul_by_ratio(pubkey);
     let Some(pk_point) = Option::<Point>::from(pk_point) else {
         return Err(SigningError::InvalidPublicKeyBytes);
     };
 
-    let r_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&r_bytes);
+    let r_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&signature.r);
     let Some(r_point) = Option::<Point>::from(r_point) else {
         return Err(SigningError::InvalidSignatureRComponent);
     };
 
     // Compute the challenge
     let mut hash = hash_init_with_dom(mode, context)?;
-    hash.update(&r_bytes);
-    hash.update(pubkey);
+    hash.update(&signature.r.0);
+    hash.update(&pubkey.0);
     hash.update(message);
     let challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
     let challenge_scalar = Scalar::decode_long(&challenge);
     let challenge_scalar = Scalar::ZERO.sub(&challenge_scalar);
 
-    let (response, rest) = s.split_at(SCALAR_SER_BYTES);
+    let (response, rest) = signature.s.split_at(SCALAR_SER_BYTES);
     let mut response_bytes = [0; SCALAR_SER_BYTES];
     response_bytes.copy_from_slice(response);
     let Some(mut response_scalar) = Option::<Scalar>::from(Scalar::decode(&response_bytes)) else {
@@ -415,8 +460,8 @@ pub fn decaf_ed448_verify(
 ///
 /// If the signature does not verify.
 pub fn decaf_ed448_verify_prehash(
-    signature: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES],
-    pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    signature: &Signature,
+    pubkey: &EddsaPoint,
     hash: &Shake256,
     context: &[u8],
 ) -> Result<(), SigningError> {

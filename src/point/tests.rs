@@ -7,9 +7,9 @@ use subtle::Choice;
 use hex_literal::hex;
 
 use super::{
-    DECAF_X448_BASE_POINT, ExtendedT, Identity, Niels, Point, Precomputed, TWISTED_D,
-    decaf_ed448_convert_public_key_to_x448, decaf_x448, decaf_x448_derive_public_key,
-    decaf_x448_generate_key, gf_batch_invert, tables,
+    DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, Point, Precomputed, TWISTED_D,
+    XCoordinate, XPrivateKey, decaf_ed448_convert_public_key_to_x448, decaf_x448,
+    decaf_x448_derive_public_key, decaf_x448_generate_key, gf_batch_invert, tables,
 };
 use crate::{
     field::FieldElement,
@@ -41,6 +41,16 @@ fn halved_niels(p: &Point) -> Niels {
 /// Returns `p` with `z = 1`.
 fn affine(p: &Point) -> Point {
     Point::point_decode(&p.point_encode(), Identity::Allow).unwrap()
+}
+
+fn x448(u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]> {
+    let coordinate: Option<XCoordinate> =
+        decaf_x448(&XCoordinate(*u), &XPrivateKey(*scalar)).into();
+    coordinate.map(|coordinate| coordinate.0)
+}
+
+fn x448_public_key(scalar: &[u8; 56]) -> [u8; 56] {
+    decaf_x448_derive_public_key(&XPrivateKey(*scalar)).0
 }
 
 fn allow_identity() -> Identity {
@@ -169,12 +179,12 @@ const EDDSA_BASE: [u8; 57] = hex!(
 fn eddsa_encoding_of_a_quarter_of_the_generator_is_the_base_point_of_rfc_8032() {
     let quarter = Scalar::ONE.halve().halve();
     let p = Point::precomputed_scalarmul(&Precomputed::BASE, &quarter);
-    assert_eq!(p.point_mul_by_ratio_and_encode_like_eddsa(), EDDSA_BASE);
+    assert_eq!(p.point_mul_by_ratio_and_encode_like_eddsa().0, EDDSA_BASE);
 }
 
 #[test]
 fn eddsa_decoding_of_the_base_point_of_rfc_8032_is_the_generator() {
-    let p = Point::point_decode_like_eddsa_and_mul_by_ratio(&EDDSA_BASE).unwrap();
+    let p = Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(EDDSA_BASE)).unwrap();
     assert!(bool::from(p.point_valid()));
     assert!(bool::from(p.point_eq(&Point::BASE)));
 }
@@ -184,11 +194,11 @@ fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
     let mut identity = [0; 57];
     identity[0] = 1;
     assert_eq!(
-        Point::IDENTITY.point_mul_by_ratio_and_encode_like_eddsa(),
+        Point::IDENTITY.point_mul_by_ratio_and_encode_like_eddsa().0,
         identity
     );
     assert!(!bool::from(
-        Point::point_decode_like_eddsa_and_mul_by_ratio(&identity).is_some()
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(identity)).is_some()
     ));
 
     let mut order_two = [0xff; 57];
@@ -196,14 +206,14 @@ fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
     order_two[28] = 0xfe;
     order_two[56] = 0;
     assert!(!bool::from(
-        Point::point_decode_like_eddsa_and_mul_by_ratio(&order_two).is_some()
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(order_two)).is_some()
     ));
 }
 
 #[test]
 fn eddsa_decoding_rejects_bad_encodings() {
     let decode =
-        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(enc).is_some());
+        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*enc)).is_some());
     let mut high_bits = EDDSA_BASE;
     high_bits[56] |= 0x01;
     assert!(!decode(&high_bits));
@@ -253,16 +263,16 @@ fn x448_matches_the_vectors_of_rfc_7748() {
         ),
     ];
     for (scalar, u, expected) in cases {
-        assert_eq!(decaf_x448(&u, &scalar).unwrap(), expected);
+        assert_eq!(x448(&u, &scalar).unwrap(), expected);
     }
 }
 
 #[test]
 fn x448_iterates_as_in_rfc_7748() {
-    let mut k = DECAF_X448_BASE_POINT;
-    let mut u = DECAF_X448_BASE_POINT;
+    let mut k = DECAF_X448_BASE_POINT.0;
+    let mut u = DECAF_X448_BASE_POINT.0;
     for i in 1..=1000 {
-        let out = decaf_x448(&u, &k).unwrap();
+        let out = x448(&u, &k).unwrap();
         u = k;
         k = out;
         if i == 1 {
@@ -306,18 +316,18 @@ fn x448_key_agreement_matches_rfc_7748() {
         "07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282b"
         "b60c0b56fd2464c335543936521c24403085d59a449a5037514a879d"
     );
-    assert_eq!(decaf_x448_derive_public_key(&a), a_public);
-    assert_eq!(decaf_x448_generate_key(&b), b_public);
-    assert_eq!(decaf_x448(&DECAF_X448_BASE_POINT, &a).unwrap(), a_public);
-    assert_eq!(decaf_x448(&b_public, &a).unwrap(), shared);
-    assert_eq!(decaf_x448(&a_public, &b).unwrap(), shared);
+    assert_eq!(x448_public_key(&a), a_public);
+    assert_eq!(decaf_x448_generate_key(&XPrivateKey(b)).0, b_public);
+    assert_eq!(x448(&DECAF_X448_BASE_POINT.0, &a).unwrap(), a_public);
+    assert_eq!(x448(&b_public, &a).unwrap(), shared);
+    assert_eq!(x448(&a_public, &b).unwrap(), shared);
 }
 
 #[test]
 fn x448_reports_a_zero_output() {
     let scalar = [0x42; 56];
-    for low_order in [[0; 56], DECAF_X448_BASE_POINT.map(|b| b / 5)] {
-        assert!(bool::from(decaf_x448(&low_order, &scalar).is_none()));
+    for low_order in [[0; 56], DECAF_X448_BASE_POINT.0.map(|b| b / 5)] {
+        assert!(x448(&low_order, &scalar).is_none());
     }
 }
 
@@ -491,8 +501,8 @@ proptest! {
     #[test]
     fn eddsa_encoding_multiplies_by_four(p in point()) {
         prop_assume!(!bool::from(p.point_eq(&Point::IDENTITY)));
-        let enc = p.point_mul_by_ratio_and_encode_like_eddsa();
-        let decoded = Point::point_decode_like_eddsa_and_mul_by_ratio(&enc);
+        let enc = p.point_mul_by_ratio_and_encode_like_eddsa().0;
+        let decoded = Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(enc));
     let is_valid = decoded.is_some();
     let decoded = decoded.unwrap_or(Point::IDENTITY);
         prop_assert!(bool::from(is_valid));
@@ -505,8 +515,8 @@ proptest! {
     fn x448_public_key_matches_the_ladder(bytes in prop::collection::vec(any::<u8>(), 56)) {
         let mut scalar = [0; 56];
         scalar.copy_from_slice(&bytes);
-        let ladder = decaf_x448(&DECAF_X448_BASE_POINT, &scalar).unwrap();
-        prop_assert_eq!(decaf_x448_derive_public_key(&scalar), ladder);
+        let ladder = x448(&DECAF_X448_BASE_POINT.0, &scalar).unwrap();
+        prop_assert_eq!(x448_public_key(&scalar), ladder);
     }
 
     #[test]
@@ -514,8 +524,8 @@ proptest! {
         let (mut ka, mut kb) = ([0; 56], [0; 56]);
         ka.copy_from_slice(&a);
         kb.copy_from_slice(&b);
-        let (pa, pb) = (decaf_x448_derive_public_key(&ka), decaf_x448_derive_public_key(&kb));
-        prop_assert_eq!(decaf_x448(&pb, &ka).unwrap(), decaf_x448(&pa, &kb).unwrap());
+        let (pa, pb) = (x448_public_key(&ka), x448_public_key(&kb));
+        prop_assert_eq!(x448(&pb, &ka).unwrap(), x448(&pa, &kb).unwrap());
     }
 
     #[test]
@@ -526,8 +536,8 @@ proptest! {
         scalar[55] |= 0x80;
         let quarter = Scalar::decode_long(&scalar).halve().halve();
         let ed = Point::precomputed_scalarmul(&Precomputed::BASE, &quarter)
-            .point_mul_by_ratio_and_encode_like_eddsa();
-        prop_assert_eq!(decaf_ed448_convert_public_key_to_x448(&ed), decaf_x448_derive_public_key(&scalar));
+            .point_mul_by_ratio_and_encode_like_eddsa().0;
+        prop_assert_eq!(decaf_ed448_convert_public_key_to_x448(&EddsaPoint(ed)).0, x448_public_key(&scalar));
     }
 
     #[test]

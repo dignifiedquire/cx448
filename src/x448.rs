@@ -6,11 +6,13 @@ use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
     field::FieldElement,
-    point::{DECAF_X448_BASE_POINT, decaf_x448, decaf_x448_derive_public_key},
+    point::{
+        DECAF_X448_BASE_POINT, XCoordinate, XPrivateKey, decaf_x448, decaf_x448_derive_public_key,
+    },
 };
 
 /// The encoded u-coordinate of the X448 base point.
-pub const X448_BASEPOINT_BYTES: [u8; 56] = DECAF_X448_BASE_POINT;
+pub const X448_BASEPOINT_BYTES: [u8; 56] = DECAF_X448_BASE_POINT.0;
 
 /// Returns whether the point with u-coordinate `u` has an order dividing four.
 ///
@@ -26,19 +28,28 @@ fn is_low_order(u: &[u8; 56]) -> Choice {
 #[must_use]
 pub fn x448(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> Option<[u8; 56]> {
     let point = PublicKey::from_bytes(&point_bytes)?;
-    Some(x448_unchecked(scalar_bytes, point.0))
+    Some(shared(&XPrivateKey(scalar_bytes), &point))
 }
 
 /// Returns the u-coordinate of `scalar_bytes` times the point with u-coordinate
 /// `point_bytes`, which is all zero if that point has low order.
 #[must_use]
 pub fn x448_unchecked(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> [u8; 56] {
-    Option::from(decaf_x448(&point_bytes, &scalar_bytes)).unwrap_or([0; 56])
+    shared(
+        &XPrivateKey(scalar_bytes),
+        &PublicKey(XCoordinate(point_bytes)),
+    )
+}
+
+/// Returns the shared u-coordinate, which is all zero for a point of low order.
+fn shared(secret: &XPrivateKey, public_key: &PublicKey) -> [u8; 56] {
+    let coordinate: Option<XCoordinate> = decaf_x448(&public_key.0, secret).into();
+    coordinate.map_or([0; 56], |coordinate| coordinate.0)
 }
 
 /// The u-coordinate of a point on Curve448.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub struct PublicKey([u8; 56]);
+pub struct PublicKey(XCoordinate);
 
 impl PublicKey {
     /// Returns the public key with the given bytes, or `None` if they are not 56 bytes or
@@ -46,7 +57,7 @@ impl PublicKey {
     #[must_use]
     pub fn from_bytes(bytes: &[u8]) -> Option<Self> {
         let public_key = Self::from_bytes_unchecked(bytes)?;
-        if bool::from(is_low_order(&public_key.0)) {
+        if bool::from(is_low_order(&public_key.0.0)) {
             return None;
         }
         Some(public_key)
@@ -55,13 +66,15 @@ impl PublicKey {
     /// Returns the public key with the given bytes, or `None` if they are not 56 bytes.
     #[must_use]
     pub fn from_bytes_unchecked(bytes: &[u8]) -> Option<Self> {
-        <[u8; 56]>::try_from(bytes).ok().map(Self)
+        <[u8; 56]>::try_from(bytes)
+            .ok()
+            .map(|bytes| Self(XCoordinate(bytes)))
     }
 
     /// Returns the bytes of the public key.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
-        &self.0
+        &self.0.0
     }
 }
 
@@ -104,7 +117,7 @@ impl fmt::Debug for SharedSecret {
 
 /// A secret key for a single key agreement.
 #[allow(missing_copy_implementations, reason = "it holds a secret")]
-pub struct EphemeralSecret([u8; 56]);
+pub struct EphemeralSecret(XPrivateKey);
 
 impl EphemeralSecret {
     /// Returns a secret key drawn from `rng`.
@@ -112,13 +125,13 @@ impl EphemeralSecret {
     pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 56];
         rng.fill_bytes(&mut bytes);
-        Self(bytes)
+        Self(XPrivateKey(bytes))
     }
 
     /// Returns the secret shared with the holder of `public_key`.
     #[must_use]
     pub fn diffie_hellman(&self, public_key: &PublicKey) -> SharedSecret {
-        SharedSecret(x448_unchecked(self.0, public_key.0))
+        SharedSecret(shared(&self.0, public_key))
     }
 }
 
@@ -131,7 +144,7 @@ impl fmt::Debug for EphemeralSecret {
 /// A secret key for any number of key agreements.
 #[allow(missing_copy_implementations, reason = "it holds a secret")]
 #[derive(Clone)]
-pub struct StaticSecret([u8; 56]);
+pub struct StaticSecret(XPrivateKey);
 
 impl StaticSecret {
     /// Returns a secret key drawn from `rng`.
@@ -139,31 +152,31 @@ impl StaticSecret {
     pub fn random_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 56];
         rng.fill_bytes(&mut bytes);
-        Self(bytes)
+        Self(XPrivateKey(bytes))
     }
 
     /// Returns the secret shared with the holder of `their_public`.
     #[must_use]
     pub fn diffie_hellman(&self, their_public: &PublicKey) -> SharedSecret {
-        SharedSecret(x448_unchecked(self.0, their_public.0))
+        SharedSecret(shared(&self.0, their_public))
     }
 
     /// Returns the bytes of the secret key.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
-        &self.0
+        &self.0.0
     }
 }
 
 impl From<[u8; 56]> for StaticSecret {
     fn from(bytes: [u8; 56]) -> Self {
-        Self(bytes)
+        Self(XPrivateKey(bytes))
     }
 }
 
 impl AsRef<[u8]> for StaticSecret {
     fn as_ref(&self) -> &[u8] {
-        &self.0
+        &self.0.0
     }
 }
 
