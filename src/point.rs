@@ -12,6 +12,8 @@
     reason = "the window arithmetic keeps a few low bits of a word, as the C source does"
 )]
 
+mod tables;
+
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
 use crate::{
@@ -24,6 +26,49 @@ const WBITS: usize = Word::BITS as usize;
 
 /// The window of the variable-base multiplications.
 const DECAF_WINDOW_BITS: usize = 5;
+
+/// The combs of the fixed-base table.
+const COMBS_N: usize = 5;
+
+/// The teeth of a comb.
+const COMBS_T: usize = 5;
+
+/// The spacing of the teeth.
+const COMBS_S: usize = 18;
+
+/// The table bits of the generator in the variable-time double multiplication.
+const DECAF_WNAF_FIXED_TABLE_BITS: usize = 5;
+
+/// The table bits of the other point in the variable-time double multiplication.
+const DECAF_WNAF_VAR_TABLE_BITS: usize = 3;
+
+/// The cofactor of the curve.
+const COFACTOR: u8 = 4;
+
+/// The factor between a point and its X448 encoding.
+const DECAF_X448_ENCODE_RATIO: u32 = 2;
+
+/// The bytes of an X448 public key.
+pub(crate) const X_PUBLIC_BYTES: usize = SER_BYTES;
+
+/// The bytes of an X448 private key.
+pub(crate) const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
+
+/// The bits of an X448 private key.
+const X_PRIVATE_BITS: usize = 448;
+
+/// The bytes of an Ed448 public key.
+pub(crate) const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
+
+/// The bytes of an Ed448 private key.
+pub(crate) const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
+
+/// The u-coordinate of the X448 base point.
+pub(crate) const DECAF_X448_BASE_POINT: [u8; X_PUBLIC_BYTES] = {
+    let mut base = [0; X_PUBLIC_BYTES];
+    base[0] = 5;
+    base
+};
 
 /// `d` of Ed448-Goldilocks.
 const EDWARDS_D: i32 = -39081;
@@ -44,6 +89,9 @@ const POINT_SCALARMUL_ADJUSTMENT: Scalar = Scalar::literal([
     0,
     0,
 ]);
+
+/// `2^(COMBS_N * COMBS_T * COMBS_S) - 1` modulo the group order.
+const PRECOMPUTED_SCALARMUL_ADJUSTMENT: Scalar = POINT_SCALARMUL_ADJUSTMENT;
 
 /// The square root of `-EDWARDS_D` below `p / 2`.
 const RISTRETTO_FACTOR: FieldElement = FieldElement::literal([
@@ -110,6 +158,153 @@ impl ConditionallySelectable for PNiels {
             n: Niels::conditional_select(&a.n, &b.n, choice),
             z: FieldElement::cond_sel(&a.z, &b.z, choice),
         }
+    }
+}
+
+/// The comb tables of a point.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Precomputed {
+    pub(crate) table: [Niels; COMBS_N << (COMBS_T - 1)],
+}
+
+impl Precomputed {
+    /// The comb tables of the generator.
+    pub(crate) const BASE: Self = Self {
+        table: tables::PRECOMPUTED_BASE,
+    };
+}
+
+impl ConditionallySelectable for Point {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self {
+            x: FieldElement::cond_sel(&a.x, &b.x, choice),
+            y: FieldElement::cond_sel(&a.y, &b.y, choice),
+            z: FieldElement::cond_sel(&a.z, &b.z, choice),
+            t: FieldElement::cond_sel(&a.t, &b.t, choice),
+        }
+    }
+}
+
+/// A step of a variable-time multiplication: add `addend` times the point at bit `power`.
+#[derive(Clone, Copy, Debug)]
+struct SmvtControl {
+    power: i32,
+    addend: i32,
+}
+
+/// Returns the signed digits of `scalar` from the top down and their count, with an end
+/// marker after them. `N` is `SCALAR_BITS / (table_bits + 1) + 3`.
+///
+/// The time depends on `scalar`.
+fn recode_wnaf<const N: usize>(scalar: &Scalar, table_bits: usize) -> ([SmvtControl; N], usize) {
+    let table_size = SCALAR_BITS / (table_bits + 1) + 3;
+    debug_assert!(table_size == N);
+    let mut control = [SmvtControl {
+        power: -1,
+        addend: 0,
+    }; N];
+    // at the end
+    let mut position = table_size - 1;
+
+    // place the end marker
+    control[position] = SmvtControl {
+        power: -1,
+        addend: 0,
+    };
+
+    // PERF: Could negate scalar if it's large. But then would need more cases
+    // in the actual code that uses it, all for an expected reduction of like 1/5 op.
+    // Probably not worth it.
+
+    let mut current: u64 = scalar.0[0] & 0xFFFF;
+    let mask: u32 = (1 << (table_bits + 1)) - 1;
+
+    const B_OVER_16: usize = size_of::<Word>() / 2;
+    for w in 1..(SCALAR_BITS - 1) / 16 + 3 {
+        if w < (SCALAR_BITS - 1) / 16 + 1 {
+            // Refill the 16 high bits of current
+            current +=
+                u64::from(((scalar.0[w / B_OVER_16] >> (16 * (w % B_OVER_16))) << 16) as u32);
+        }
+
+        while current & 0xFFFF != 0 {
+            debug_assert!(position > 0);
+            let pos = (current as u32).trailing_zeros();
+            let odd = (current as u32) >> pos;
+            let mut delta = (odd & mask) as i32;
+            if odd & (1 << (table_bits + 1)) != 0 {
+                delta -= 1 << (table_bits + 1);
+            }
+            if delta >= 0 {
+                current -= (delta as u64) << pos;
+            } else {
+                current += ((-delta) as u64) << pos;
+            }
+            position -= 1;
+            control[position] = SmvtControl {
+                power: (pos as usize + 16 * (w - 1)) as i32,
+                addend: delta,
+            };
+        }
+        current >>= 16;
+    }
+    debug_assert!(current == 0);
+
+    let n = table_size - position;
+    control.copy_within(position.., 0);
+    (control, n - 1)
+}
+
+/// Writes `elem` to the entry of `table` at `idx`, writing every entry.
+fn constant_time_insert<T: ConditionallySelectable>(table: &mut [T], elem: &T, idx: Word) {
+    for (j, entry) in table.iter_mut().enumerate() {
+        entry.conditional_assign(elem, (j as Word).ct_eq(&idx));
+    }
+}
+
+/// Returns the window of `scalar` at bit `i`, recoded, and whether it is to be negated.
+fn fixed_window(scalar: &Scalar, i: usize) -> (Word, Choice) {
+    const WINDOW: usize = DECAF_WINDOW_BITS;
+    const WINDOW_MASK: Word = (1 << WINDOW) - 1;
+    const WINDOW_T_MASK: Word = WINDOW_MASK >> 1;
+
+    let mut bits = scalar.0[i / WBITS] >> (i % WBITS);
+    if i % WBITS >= WBITS - WINDOW && i / WBITS < SCALAR_LIMBS - 1 {
+        bits ^= scalar.0[i / WBITS + 1] << (WBITS - (i % WBITS));
+    }
+    bits &= WINDOW_MASK;
+    let inv = (bits >> (WINDOW - 1)).wrapping_sub(1);
+    bits ^= inv;
+    (bits & WINDOW_T_MASK, Choice::from((inv & 1) as u8))
+}
+
+/// Writes the inverses of the nonzero `input` to `out`, for two elements or more.
+fn gf_batch_invert(out: &mut [FieldElement], input: &[FieldElement]) {
+    let n = input.len();
+    debug_assert!(n > 1 && out.len() == n);
+
+    out[1] = input[0];
+    for i in 1..n - 1 {
+        out[i + 1] = out[i].mul(&input[i]);
+    }
+    out[0] = out[n - 1].mul(&input[n - 1]);
+
+    out[0] = out[0].invert();
+
+    for i in (1..n).rev() {
+        out[i] = out[i].mul(&out[0]);
+        out[0] = out[0].mul(&input[i]);
+    }
+}
+
+/// Divides each entry of `table` by its `zs`.
+fn batch_normalize_niels(table: &mut [Niels], zs: &[FieldElement], zis: &mut [FieldElement]) {
+    gf_batch_invert(zis, zs);
+
+    for (entry, zi) in table.iter_mut().zip(zis.iter()) {
+        entry.a = entry.a.mul(zi).strong_reduce();
+        entry.b = entry.b.mul(zi).strong_reduce();
+        entry.c = entry.c.mul(zi).strong_reduce();
     }
 }
 
@@ -454,8 +649,6 @@ impl Point {
     /// Returns `scalar * self`.
     pub(crate) fn point_scalarmul(&self, scalar: &Scalar) -> Self {
         const WINDOW: usize = DECAF_WINDOW_BITS;
-        const WINDOW_MASK: Word = (1 << WINDOW) - 1;
-        const WINDOW_T_MASK: Word = WINDOW_MASK >> 1;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
         let scalar1x = scalar.add(&POINT_SCALARMUL_ADJUSTMENT);
@@ -471,17 +664,11 @@ impl Point {
 
         loop {
             // Fetch another block of bits
-            let mut bits = scalar1x.0[i / WBITS] >> (i % WBITS);
-            if i % WBITS >= WBITS - WINDOW && i / WBITS < SCALAR_LIMBS - 1 {
-                bits ^= scalar1x.0[i / WBITS + 1] << (WBITS - (i % WBITS));
-            }
-            bits &= WINDOW_MASK;
-            let inv = (bits >> (WINDOW - 1)).wrapping_sub(1);
-            bits ^= inv;
+            let (bits, inv) = fixed_window(&scalar1x, i);
 
             // Add in from table. Compute t only on last iteration.
-            let mut pn = constant_time_lookup(&multiples, bits & WINDOW_T_MASK);
-            pn.n = pn.n.cond_neg_niels(Choice::from((inv & 1) as u8));
+            let mut pn = constant_time_lookup(&multiples, bits);
+            pn.n = pn.n.cond_neg_niels(inv);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
                 first = false;
@@ -504,6 +691,495 @@ impl Point {
 
         // Write out the answer
         tmp
+    }
+
+    /// Returns `scalarb * self + scalarc * c`.
+    pub(crate) fn point_double_scalarmul(
+        &self,
+        scalarb: &Scalar,
+        c: &Self,
+        scalarc: &Scalar,
+    ) -> Self {
+        const WINDOW: usize = DECAF_WINDOW_BITS;
+        const NTABLE: usize = 1 << (WINDOW - 1);
+
+        let scalar1x = scalarb.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+        let scalar2x = scalarc.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+
+        // Set up a precomputed table with odd multiples of b.
+        let multiples1: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
+        let multiples2: [PNiels; NTABLE] = Self::prepare_fixed_window(c);
+
+        // Initialize.
+        let mut tmp = Self::IDENTITY;
+        let mut first = true;
+        let mut i = SCALAR_BITS - ((SCALAR_BITS - 1) % WINDOW) - 1;
+
+        loop {
+            // Fetch another block of bits
+            let (bits1, inv1) = fixed_window(&scalar1x, i);
+            let (bits2, inv2) = fixed_window(&scalar2x, i);
+
+            // Add in from table. Compute t only on last iteration.
+            let mut pn = constant_time_lookup(&multiples1, bits1);
+            pn.n = pn.n.cond_neg_niels(inv1);
+            if first {
+                tmp = Self::pniels_to_pt(&pn);
+                first = false;
+            } else {
+                // Using Hisil et al's lookahead method instead of extensible here
+                // for no particular reason. Double WINDOW times, but only compute t on
+                // the last one.
+                for _ in 0..WINDOW - 1 {
+                    tmp = tmp.point_double_internal(true);
+                }
+                tmp = tmp.point_double_internal(false);
+                tmp.add_pniels_to_pt(&pn, false);
+            }
+            let mut pn = constant_time_lookup(&multiples2, bits2);
+            pn.n = pn.n.cond_neg_niels(inv2);
+            tmp.add_pniels_to_pt(&pn, i != 0);
+
+            if i < WINDOW {
+                break;
+            }
+            i -= WINDOW;
+        }
+
+        // Write out the answer
+        tmp
+    }
+
+    /// Returns `scalar1 * self` and `scalar2 * self`.
+    pub(crate) fn point_dual_scalarmul(&self, scalar1: &Scalar, scalar2: &Scalar) -> (Self, Self) {
+        const WINDOW: usize = DECAF_WINDOW_BITS;
+        const NTABLE: usize = 1 << (WINDOW - 1);
+
+        let scalar1x = scalar1.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+        let scalar2x = scalar2.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+
+        // Set up a precomputed table with odd multiples of b.
+        let mut multiples1 = [Self::IDENTITY; NTABLE];
+        let mut multiples2 = [Self::IDENTITY; NTABLE];
+        let mut working = *self;
+
+        for i in (0..SCALAR_BITS).step_by(WINDOW) {
+            if i != 0 {
+                for _ in 0..WINDOW - 1 {
+                    working = working.point_double_internal(true);
+                }
+                working = working.point_double_internal(false);
+            }
+
+            // Fetch another block of bits
+            let (bits1, inv1) = fixed_window(&scalar1x, i);
+            let (bits2, inv2) = fixed_window(&scalar2x, i);
+
+            let mut pn = working.pt_to_pniels();
+
+            let mut tmp = constant_time_lookup(&multiples1, bits1);
+            pn.n = pn.n.cond_neg_niels(inv1);
+            tmp.add_pniels_to_pt(&pn, false);
+            constant_time_insert(&mut multiples1, &tmp, bits1);
+
+            let mut tmp = constant_time_lookup(&multiples2, bits2);
+            pn.n = pn.n.cond_neg_niels(inv1 ^ inv2);
+            tmp.add_pniels_to_pt(&pn, false);
+            constant_time_insert(&mut multiples2, &tmp, bits2);
+        }
+
+        let mut working = multiples1[NTABLE - 1];
+        let mut tmp = multiples2[NTABLE - 1];
+
+        for i in (2..NTABLE).rev() {
+            multiples1[i - 1] = multiples1[i - 1].point_add(&multiples1[i]);
+            multiples2[i - 1] = multiples2[i - 1].point_add(&multiples2[i]);
+            working = working.point_add(&multiples1[i - 1]);
+            tmp = tmp.point_add(&multiples2[i - 1]);
+        }
+
+        multiples1[0] = multiples1[0].point_add(&multiples1[1]);
+        multiples2[0] = multiples2[0].point_add(&multiples2[1]);
+        let working = working.point_double_internal(false);
+        let tmp = tmp.point_double_internal(false);
+        (
+            working.point_add(&multiples1[0]),
+            tmp.point_add(&multiples2[0]),
+        )
+    }
+
+    /// Returns `self` plus the point of order two, the same element of the Decaf448 group.
+    pub(crate) fn point_debugging_torque(&self) -> Self {
+        Self {
+            x: FieldElement::ZERO.sub(&self.x),
+            y: FieldElement::ZERO.sub(&self.y),
+            z: self.z,
+            t: self.t,
+        }
+    }
+
+    /// Returns `self` with its coordinates scaled by `factor`, or by one if `factor` is zero.
+    pub(crate) fn point_debugging_pscale(&self, factor: &[u8; SER_BYTES]) -> Self {
+        // NB this means you'll never pscale by negative numbers for p521
+        let (gfac, _) = FieldElement::deserialize(factor, 0);
+        let gfac = FieldElement::cond_sel(&gfac, &FieldElement::ONE, gfac.eq(&FieldElement::ZERO));
+        Self {
+            x: self.x.mul(&gfac),
+            y: self.y.mul(&gfac),
+            z: self.z.mul(&gfac),
+            t: self.t.mul(&gfac),
+        }
+    }
+
+    /// Returns the comb tables of `base`.
+    pub(crate) fn precompute(base: &Self) -> Precomputed {
+        const N: usize = COMBS_N;
+        const T: usize = COMBS_T;
+        const S: usize = COMBS_S;
+        const _: () = assert!(N * T * S >= SCALAR_BITS);
+
+        let mut working = *base;
+        let mut start = *base;
+        let mut doubles = [Self::IDENTITY; T - 1];
+        let mut table = [Niels {
+            a: FieldElement::ZERO,
+            b: FieldElement::ZERO,
+            c: FieldElement::ZERO,
+        }; N << (T - 1)];
+        let mut zs = [FieldElement::ZERO; N << (T - 1)];
+        let mut zis = [FieldElement::ZERO; N << (T - 1)];
+
+        // Compute n tables
+        for i in 0..N {
+            // Doubling phase
+            for j in 0..T {
+                if j != 0 {
+                    start = start.point_add(&working);
+                } else {
+                    start = working;
+                }
+
+                if j == T - 1 && i == N - 1 {
+                    break;
+                }
+
+                working = working.point_double_internal(false);
+                if j < T - 1 {
+                    doubles[j] = working;
+                }
+
+                for k in 0..S - 1 {
+                    working = working.point_double_internal(k < S - 2);
+                }
+            }
+
+            // Gray-code phase
+            let mut j = 0;
+            loop {
+                let gray = j ^ (j >> 1);
+                let idx = (((i + 1) << (T - 1)) - 1) ^ gray;
+
+                let pn_tmp = start.pt_to_pniels();
+                table[idx] = pn_tmp.n;
+                zs[idx] = pn_tmp.z;
+
+                if j >= (1 << (T - 1)) - 1 {
+                    break;
+                }
+                let mut delta = (j + 1) ^ ((j + 1) >> 1) ^ gray;
+
+                let mut k = 0;
+                while delta > 1 {
+                    delta >>= 1;
+                    k += 1;
+                }
+
+                if gray & (1 << k) != 0 {
+                    start = start.point_add(&doubles[k]);
+                } else {
+                    start = start.point_sub(&doubles[k]);
+                }
+                j += 1;
+            }
+        }
+
+        batch_normalize_niels(&mut table, &zs, &mut zis);
+        Precomputed { table }
+    }
+
+    /// Returns `scalar` times the point of `table`.
+    pub(crate) fn precomputed_scalarmul(table: &Precomputed, scalar: &Scalar) -> Self {
+        const N: usize = COMBS_N;
+        const T: usize = COMBS_T;
+        const S: usize = COMBS_S;
+
+        let scalar1x = scalar.add(&PRECOMPUTED_SCALARMUL_ADJUSTMENT).halve();
+
+        let mut out = Self::IDENTITY;
+
+        for i in (0..S).rev() {
+            if i != S - 1 {
+                out = out.point_double_internal(false);
+            }
+
+            for j in 0..N {
+                let mut tab: Word = 0;
+
+                for k in 0..T {
+                    let bit = i + S * (k + j * T);
+                    if bit < SCALAR_BITS {
+                        tab |= ((scalar1x.0[bit / WBITS] >> (bit % WBITS)) & 1) << k;
+                    }
+                }
+
+                let invert = (tab >> (T - 1)).wrapping_sub(1);
+                tab ^= invert;
+                tab &= (1 << (T - 1)) - 1;
+
+                let combs = &table.table[j << (T - 1)..(j + 1) << (T - 1)];
+                let ni = constant_time_lookup(combs, tab);
+
+                let ni = ni.cond_neg_niels(Choice::from((invert & 1) as u8));
+                if i != S - 1 || j != 0 {
+                    out.add_niels_to_pt(&ni, j == N - 1 && i != 0);
+                } else {
+                    out = Self::niels_to_pt(&ni);
+                }
+            }
+        }
+        out
+    }
+
+    /// Returns `b` if `pick_b` is set, and `a` otherwise.
+    pub(crate) fn point_cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
+        Self::conditional_select(a, b, pick_b)
+    }
+
+    /// Returns the encoding of `scalar` times the point encoded in `base`, and whether `base`
+    /// is valid. For an invalid `base`, the generator stands in.
+    pub(crate) fn direct_scalarmul(
+        base: &[u8; SER_BYTES],
+        scalar: &Scalar,
+        allow_identity: Choice,
+    ) -> ([u8; SER_BYTES], Choice) {
+        let (basep, succ) = Self::point_decode(base, allow_identity);
+        let basep = Self::point_cond_sel(&Self::BASE, &basep, succ);
+        let basep = basep.point_scalarmul(scalar);
+        (basep.point_encode(), succ)
+    }
+
+    /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
+    pub(crate) fn point_mul_by_ratio_and_encode_like_eddsa(
+        &self,
+    ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
+        // The point is now on the twisted curve. Move it to untwisted.
+        let q = self;
+
+        // 4-isogeny: 2xy/(y^+x^2), (y^2-x^2)/(2z^2-y^2+x^2)
+        let x = q.x.sqr();
+        let t = q.y.sqr();
+        let u = x.add(&t);
+        let z = q.y.add(&q.x);
+        let y = z.sqr();
+        let y = y.sub(&u);
+        let z = t.sub(&x);
+        let x = q.z.sqr();
+        let t = x.add(&x);
+        let t = t.sub(&z);
+        let x = t.mul(&y);
+        let y = z.mul(&u);
+        let z = u.mul(&t);
+
+        // Affinize
+        let z = z.invert();
+        let t = x.mul(&z);
+        let x = y.mul(&z);
+
+        // Encode
+        let mut enc = [0; DECAF_EDDSA_448_PUBLIC_BYTES];
+        let (ser, last) = enc.split_at_mut(SER_BYTES);
+        ser.copy_from_slice(&x.serialize());
+        last[0] |= 0x80 & t.lobit().unwrap_u8().wrapping_neg();
+        enc
+    }
+
+    /// Returns the point with the given Ed448 encoding, mapped to the twisted curve, and
+    /// whether the encoding is valid.
+    pub(crate) fn point_decode_like_eddsa_and_mul_by_ratio(
+        enc: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+    ) -> (Self, Choice) {
+        let mut enc2 = *enc;
+
+        let low = !(enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] & 0x80).ct_eq(&0);
+        enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] &= !0x80;
+
+        let mut ser = [0; SER_BYTES];
+        ser.copy_from_slice(&enc2[..SER_BYTES]);
+        let (y, mut succ) = FieldElement::deserialize(&ser, 0);
+        succ &= enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1].ct_eq(&0);
+
+        let x = y.sqr();
+        // num = 1-y^2
+        let z = FieldElement::ONE.sub(&x);
+        // dy^2
+        let t = x.mulw(EDWARDS_D);
+        // denom = 1-dy^2 or 1-d + dy^2
+        let t = FieldElement::ONE.sub(&t);
+
+        let x = z.mul(&t);
+        // 1/sqrt(num * denom)
+        let (t, is_square) = x.isr();
+        succ &= is_square;
+
+        // sqrt(num / denom)
+        let x = t.mul(&z);
+        let x = x.cond_neg(x.lobit() ^ low);
+        let z = FieldElement::ONE;
+
+        // 4-isogeny 2xy/(y^2-ax^2), (y^2+ax^2)/(2-y^2-ax^2)
+        let c = x.sqr();
+        let a = y.sqr();
+        let d = c.add(&a);
+        let t = y.add(&x);
+        let b = t.sqr();
+        let b = b.sub(&d);
+        let t = a.sub(&c);
+        let x = z.sqr();
+        let z = x.add(&x);
+        let a = z.sub(&d);
+        let p = Self {
+            x: a.mul(&b),
+            z: t.mul(&a),
+            y: t.mul(&d),
+            t: b.mul(&d),
+        };
+
+        debug_assert!(bool::from(p.point_valid() | !succ));
+        (p, succ)
+    }
+
+    /// Returns the X448 encoding of `2 * self`, mapped to Curve448.
+    pub(crate) fn point_mul_by_ratio_and_encode_like_x448(&self) -> [u8; X_PUBLIC_BYTES] {
+        let q = self;
+        // 1/x
+        let t = q.x.invert();
+        // y/x
+        let z = t.mul(&q.y);
+        // (y/x)^2
+        let y = z.sqr();
+        y.serialize()
+    }
+
+    /// Returns the odd multiples `working, 3 * working, ...`, `2^tbits` of them.
+    fn prepare_wnaf_table<const N: usize>(working: &Self, tbits: usize) -> [PNiels; N] {
+        debug_assert!(N == 1 << tbits);
+        let mut output = [working.pt_to_pniels(); N];
+
+        if tbits == 0 {
+            return output;
+        }
+
+        let mut tmp = working.point_double();
+        let twop = tmp.pt_to_pniels();
+
+        tmp.add_pniels_to_pt(&output[0], false);
+        output[1] = tmp.pt_to_pniels();
+
+        for entry in output.iter_mut().skip(2) {
+            tmp.add_pniels_to_pt(&twop, false);
+            *entry = tmp.pt_to_pniels();
+        }
+        output
+    }
+
+    /// Returns the odd multiples 1 to 63 of `base` with `z = 1`.
+    pub(crate) fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
+        let tmp: [PNiels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] =
+            Self::prepare_wnaf_table(base, DECAF_WNAF_FIXED_TABLE_BITS);
+        let mut out = tmp.map(|pn| pn.n);
+        let zs = tmp.map(|pn| pn.z);
+        let mut zis = [FieldElement::ZERO; 1 << DECAF_WNAF_FIXED_TABLE_BITS];
+        batch_normalize_niels(&mut out, &zs, &mut zis);
+        out
+    }
+
+    /// Returns `scalar1 * BASE + scalar2 * base2`. The time depends on all inputs.
+    pub(crate) fn base_double_scalarmul_non_secret(
+        scalar1: &Scalar,
+        base2: &Self,
+        scalar2: &Scalar,
+    ) -> Self {
+        const TABLE_BITS_VAR: usize = DECAF_WNAF_VAR_TABLE_BITS;
+        const TABLE_BITS_PRE: usize = DECAF_WNAF_FIXED_TABLE_BITS;
+        const NVAR: usize = SCALAR_BITS / (TABLE_BITS_VAR + 1) + 3;
+        const NPRE: usize = SCALAR_BITS / (TABLE_BITS_PRE + 1) + 3;
+
+        let (control_pre, ncb_pre): ([SmvtControl; NPRE], usize) =
+            recode_wnaf(scalar1, TABLE_BITS_PRE);
+        let (control_var, ncb_var): ([SmvtControl; NVAR], usize) =
+            recode_wnaf(scalar2, TABLE_BITS_VAR);
+
+        let precmp_var: [PNiels; 1 << TABLE_BITS_VAR] =
+            Self::prepare_wnaf_table(base2, TABLE_BITS_VAR);
+        let wnaf_base = &tables::PRECOMPUTED_WNAF;
+
+        let (mut contp, mut contv) = (0, 0);
+        let mut i = control_var[0].power;
+        let mut combo;
+
+        // libdecaf tests only `i < 0` here, and so returns the identity whenever `scalar2` is
+        // zero, whatever `scalar1` is.
+        if i < 0 && control_pre[0].power < 0 {
+            return Self::IDENTITY;
+        } else if i > control_pre[0].power {
+            combo = Self::pniels_to_pt(&precmp_var[(control_var[0].addend >> 1) as usize]);
+            contv += 1;
+        } else if i == control_pre[0].power && i >= 0 {
+            combo = Self::pniels_to_pt(&precmp_var[(control_var[0].addend >> 1) as usize]);
+            combo.add_niels_to_pt(&wnaf_base[(control_pre[0].addend >> 1) as usize], i != 0);
+            contv += 1;
+            contp += 1;
+        } else {
+            i = control_pre[0].power;
+            combo = Self::niels_to_pt(&wnaf_base[(control_pre[0].addend >> 1) as usize]);
+            contp += 1;
+        }
+
+        i -= 1;
+        while i >= 0 {
+            let cv = i == control_var[contv].power;
+            let cp = i == control_pre[contp].power;
+            combo = combo.point_double_internal(i != 0 && !(cv || cp));
+
+            if cv {
+                let addend = control_var[contv].addend;
+                debug_assert!(addend != 0);
+
+                if addend > 0 {
+                    combo.add_pniels_to_pt(&precmp_var[(addend >> 1) as usize], i != 0 && !cp);
+                } else {
+                    combo.sub_pniels_from_pt(&precmp_var[(-addend >> 1) as usize], i != 0 && !cp);
+                }
+                contv += 1;
+            }
+
+            if cp {
+                let addend = control_pre[contp].addend;
+                debug_assert!(addend != 0);
+
+                if addend > 0 {
+                    combo.add_niels_to_pt(&wnaf_base[(addend >> 1) as usize], i != 0);
+                } else {
+                    combo.sub_niels_from_pt(&wnaf_base[(-addend >> 1) as usize], i != 0);
+                }
+                contp += 1;
+            }
+            i -= 1;
+        }
+
+        debug_assert!(contv == ncb_var);
+        debug_assert!(contp == ncb_pre);
+        combo
     }
 
     /// Returns whether `self` and `q` are the same element of the Decaf448 group.
@@ -532,6 +1208,114 @@ impl Point {
         out &= !p.z.eq(&FieldElement::ZERO);
         out
     }
+}
+
+/// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
+/// it is nonzero.
+pub(crate) fn decaf_x448(
+    base: &[u8; X_PUBLIC_BYTES],
+    scalar: &[u8; X_PRIVATE_BYTES],
+) -> ([u8; X_PUBLIC_BYTES], Choice) {
+    // The field fills its bytes, so no bit of the input x-coordinate is masked off.
+    let (x1, _) = FieldElement::deserialize(base, 0);
+    let mut x2 = FieldElement::ONE;
+    let mut z2 = FieldElement::ZERO;
+    let mut x3 = x1;
+    let mut z3 = FieldElement::ONE;
+
+    let mut swap = Choice::from(0);
+
+    for t in (0..X_PRIVATE_BITS).rev() {
+        let mut sb = scalar[t / 8];
+
+        // Scalar conditioning
+        if t / 8 == 0 {
+            sb &= COFACTOR.wrapping_neg();
+        } else if t == X_PRIVATE_BITS - 1 {
+            sb = 0xff;
+        }
+
+        let k_t = Choice::from((sb >> (t % 8)) & 1);
+
+        swap ^= k_t;
+        FieldElement::cond_swap(&mut x2, &mut x3, swap);
+        FieldElement::cond_swap(&mut z2, &mut z3, swap);
+        swap = k_t;
+
+        let t1 = x2.add_nr(&z2); // A = x2 + z2, 2+e
+        let t2 = x2.sub_nr(&z2); // B = x2 - z2, 3+e
+        z2 = x3.sub_nr(&z3); // D = x3 - z3, 3+e
+        x2 = t1.mul(&z2); // DA
+        z2 = z3.add_nr(&x3); // C = x3 + z3, 2+e
+        x3 = t2.mul(&z2); // CB
+        z3 = x2.sub_nr(&x3); // DA-CB, 3+e
+        z2 = z3.sqr(); // (DA-CB)^2
+        z3 = x1.mul(&z2); // z3 = x1(DA-CB)^2
+        z2 = x2.add_nr(&x3); // (DA+CB), 2+e
+        x3 = z2.sqr(); // x3 = (DA+CB)^2
+
+        z2 = t1.sqr(); // AA = A^2
+        let t1 = t2.sqr(); // BB = B^2
+        x2 = z2.mul(&t1); // x2 = AA*BB
+        let t2 = z2.sub_nr(&t1); // E = AA-BB, 3+e
+
+        let t1 = t2.mulw(-EDWARDS_D); // E*-d = a24*E
+        let t1 = t1.add_nr(&z2); // AA + a24*E, 2+e
+        z2 = t2.mul(&t1); // z2 = E(AA+a24*E)
+    }
+
+    // Finish
+    FieldElement::cond_swap(&mut x2, &mut x3, swap);
+    FieldElement::cond_swap(&mut z2, &mut z3, swap);
+    let z2 = z2.invert();
+    let x1 = x2.mul(&z2);
+    let nz = !x1.eq(&FieldElement::ZERO);
+    (x1.serialize(), nz)
+}
+
+/// Returns the X448 public key of the point with the given Ed448 encoding.
+pub(crate) fn decaf_ed448_convert_public_key_to_x448(
+    ed: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+) -> [u8; X_PUBLIC_BYTES] {
+    let mut ser = [0; SER_BYTES];
+    ser.copy_from_slice(&ed[..SER_BYTES]);
+    let (y, _) = FieldElement::deserialize(&ser, 0);
+
+    // u = y^2 * (1-dy^2) / (1-y^2)
+    let n = y.sqr(); // y^2
+    let d = FieldElement::ONE.sub(&n); // 1-y^2
+    let d = d.invert(); // 1/(1-y^2)
+    let y = n.mul(&d); // y^2 / (1-y^2)
+    let d = n.mulw(EDWARDS_D); // dy^2
+    let d = FieldElement::ONE.sub(&d); // 1-dy^2
+    let n = y.mul(&d); // y^2 * (1-dy^2) / (1-y^2)
+    n.serialize()
+}
+
+/// Returns the X448 public key of `scalar`.
+pub(crate) fn decaf_x448_generate_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+    decaf_x448_derive_public_key(scalar)
+}
+
+/// Returns the X448 public key of `scalar`.
+pub(crate) fn decaf_x448_derive_public_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+    // Scalar conditioning
+    let mut scalar2 = *scalar;
+    scalar2[0] &= COFACTOR.wrapping_neg();
+
+    scalar2[X_PRIVATE_BYTES - 1] &= !(0xffu8 << ((X_PRIVATE_BITS + 7) % 8));
+    scalar2[X_PRIVATE_BYTES - 1] |= 1 << ((X_PRIVATE_BITS + 7) % 8);
+
+    let mut the_scalar = Scalar::decode_long(&scalar2);
+
+    // Compensate for the encoding ratio
+    let mut i = 1;
+    while i < DECAF_X448_ENCODE_RATIO {
+        the_scalar = the_scalar.halve();
+        i <<= 1;
+    }
+    let p = Point::precomputed_scalarmul(&Precomputed::BASE, &the_scalar);
+    p.point_mul_by_ratio_and_encode_like_x448()
 }
 
 #[cfg(test)]

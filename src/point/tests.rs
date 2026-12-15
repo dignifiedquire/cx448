@@ -3,7 +3,13 @@ mod vectors;
 use proptest::prelude::*;
 use subtle::Choice;
 
-use super::{Niels, Point, TWISTED_D};
+use hex_literal::hex;
+
+use super::{
+    DECAF_X448_BASE_POINT, Niels, Point, Precomputed, TWISTED_D,
+    decaf_ed448_convert_public_key_to_x448, decaf_x448, decaf_x448_derive_public_key,
+    decaf_x448_generate_key, gf_batch_invert, tables,
+};
 use crate::{
     field::FieldElement,
     scalar::{SCALAR_SER_BYTES, Scalar},
@@ -129,6 +135,232 @@ fn the_group_order_times_the_generator_is_the_identity() {
     ));
 }
 
+#[test]
+fn precompute_gives_the_comb_tables_of_libdecaf() {
+    let table = Point::precompute(&Point::BASE);
+    for (computed, stored) in table.table.iter().zip(Precomputed::BASE.table) {
+        assert_eq!(computed.a.serialize(), stored.a.serialize());
+        assert_eq!(computed.b.serialize(), stored.b.serialize());
+        assert_eq!(computed.c.serialize(), stored.c.serialize());
+    }
+}
+
+#[test]
+fn precomputed_scalarmul_gives_the_multiples_of_the_generator() {
+    for (k, expected) in (0u64..).zip(vectors::MULTIPLES) {
+        let multiple = Point::precomputed_scalarmul(&Precomputed::BASE, &Scalar::set_unsigned(k));
+        assert!(bool::from(multiple.point_valid()));
+        assert_eq!(multiple.point_encode(), expected);
+    }
+}
+
+#[test]
+fn direct_scalarmul_replaces_an_invalid_base_by_the_generator() {
+    let three = Scalar::set_unsigned(3);
+    let (scaled, is_valid) =
+        Point::direct_scalarmul(&vectors::MULTIPLES[2], &three, allow_identity());
+    assert!(bool::from(is_valid));
+    assert_eq!(scaled, vectors::MULTIPLES[6]);
+    let (scaled, is_valid) =
+        Point::direct_scalarmul(&vectors::INVALID[0], &three, allow_identity());
+    assert!(!bool::from(is_valid));
+    assert_eq!(scaled, vectors::MULTIPLES[3]);
+}
+
+/// The encoding of the base point of RFC 8032, section 5.2.
+const EDDSA_BASE: [u8; 57] = hex!(
+    "14fa30f25b790898adc8d74e2c13bdfdc4397ce61cffd33ad7c2a0051e9c"
+    "78874098a36c7373ea4b62c7c9563720768824bcb66e71463f6900"
+);
+
+#[test]
+fn eddsa_encoding_of_a_quarter_of_the_generator_is_the_base_point_of_rfc_8032() {
+    let quarter = Scalar::ONE.halve().halve();
+    let p = Point::precomputed_scalarmul(&Precomputed::BASE, &quarter);
+    assert_eq!(p.point_mul_by_ratio_and_encode_like_eddsa(), EDDSA_BASE);
+}
+
+#[test]
+fn eddsa_decoding_of_the_base_point_of_rfc_8032_is_the_generator() {
+    let (p, is_valid) = Point::point_decode_like_eddsa_and_mul_by_ratio(&EDDSA_BASE);
+    assert!(bool::from(is_valid));
+    assert!(bool::from(p.point_valid()));
+    assert!(bool::from(p.point_eq(&Point::BASE)));
+}
+
+#[test]
+fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
+    let mut identity = [0; 57];
+    identity[0] = 1;
+    assert_eq!(
+        Point::IDENTITY.point_mul_by_ratio_and_encode_like_eddsa(),
+        identity
+    );
+    assert!(!bool::from(
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&identity).1
+    ));
+
+    let mut order_two = [0xff; 57];
+    order_two[0] = 0xfe;
+    order_two[28] = 0xfe;
+    order_two[56] = 0;
+    assert!(!bool::from(
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&order_two).1
+    ));
+}
+
+#[test]
+fn eddsa_decoding_rejects_bad_encodings() {
+    let decode =
+        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(enc).1);
+    let mut high_bits = EDDSA_BASE;
+    high_bits[56] |= 0x01;
+    assert!(!decode(&high_bits));
+    let mut non_canonical = [0xff; 57];
+    non_canonical[56] = 0;
+    assert!(!decode(&non_canonical));
+    let mut off_curve = EDDSA_BASE;
+    off_curve[0] ^= 1;
+    let mut rejected = 0;
+    for byte in 0..=255 {
+        off_curve[1] = byte;
+        rejected += u32::from(!decode(&off_curve));
+    }
+    assert!(rejected > 64 && rejected < 192);
+}
+
+#[test]
+fn x448_matches_the_vectors_of_rfc_7748() {
+    let cases = [
+        (
+            hex!(
+                "3d262fddf9ec8e88495266fea19a34d28882acef045104d0d1aae121"
+                "700a779c984c24f8cdd78fbff44943eba368f54b29259a4f1c600ad3"
+            ),
+            hex!(
+                "06fce640fa3487bfda5f6cf2d5263f8aad88334cbd07437f020f08f9"
+                "814dc031ddbdc38c19c6da2583fa5429db94ada18aa7a7fb4ef8a086"
+            ),
+            hex!(
+                "ce3e4ff95a60dc6697da1db1d85e6afbdf79b50a2412d7546d5f239f"
+                "e14fbaadeb445fc66a01b0779d98223961111e21766282f73dd96b6f"
+            ),
+        ),
+        (
+            hex!(
+                "203d494428b8399352665ddca42f9de8fef600908e0d461cb021f8c5"
+                "38345dd77c3e4806e25f46d3315c44e0a5b4371282dd2c8d5be3095f"
+            ),
+            hex!(
+                "0fbcc2f993cd56d3305b0b7d9e55d4c1a8fb5dbb52f8e9a1e9b6201b"
+                "165d015894e56c4d3570bee52fe205e28a78b91cdfbde71ce8d157db"
+            ),
+            hex!(
+                "884a02576239ff7a2f2f63b2db6a9ff37047ac13568e1e30fe63c4a7"
+                "ad1b3ee3a5700df34321d62077e63633c575c1c954514e99da7c179d"
+            ),
+        ),
+    ];
+    for (scalar, u, expected) in cases {
+        let (out, is_nonzero) = decaf_x448(&u, &scalar);
+        assert!(bool::from(is_nonzero));
+        assert_eq!(out, expected);
+    }
+}
+
+#[test]
+fn x448_iterates_as_in_rfc_7748() {
+    let mut k = DECAF_X448_BASE_POINT;
+    let mut u = DECAF_X448_BASE_POINT;
+    for i in 1..=1000 {
+        let (out, _) = decaf_x448(&u, &k);
+        u = k;
+        k = out;
+        if i == 1 {
+            assert_eq!(
+                k,
+                hex!(
+                    "3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a"
+                    "4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113"
+                )
+            );
+        }
+    }
+    assert_eq!(
+        k,
+        hex!(
+            "aa3b4749d55b9daf1e5b00288826c467274ce3ebbdd5c17b975e09d4"
+            "af6c67cf10d087202db88286e2b79fceea3ec353ef54faa26e219f38"
+        )
+    );
+}
+
+#[test]
+fn x448_key_agreement_matches_rfc_7748() {
+    let a = hex!(
+        "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28d"
+        "d9c9baf574a9419744897391006382a6f127ab1d9ac2d8c0a598726b"
+    );
+    let a_public = hex!(
+        "9b08f7cc31b7e3e67d22d5aea121074a273bd2b83de09c63faa73d2c"
+        "22c5d9bbc836647241d953d40c5b12da88120d53177f80e532c41fa0"
+    );
+    let b = hex!(
+        "1c306a7ac2a0e2e0990b294470cba339e6453772b075811d8fad0d1d"
+        "6927c120bb5ee8972b0d3e21374c9c921b09d1b0366f10b65173992d"
+    );
+    let b_public = hex!(
+        "3eb7a829b0cd20f5bcfc0b599b6feccf6da4627107bdb0d4f345b430"
+        "27d8b972fc3e34fb4232a13ca706dcb57aec3dae07bdc1c67bf33609"
+    );
+    let shared = hex!(
+        "07fff4181ac6cc95ec1c16a94a0f74d12da232ce40a77552281d282b"
+        "b60c0b56fd2464c335543936521c24403085d59a449a5037514a879d"
+    );
+    assert_eq!(decaf_x448_derive_public_key(&a), a_public);
+    assert_eq!(decaf_x448_generate_key(&b), b_public);
+    assert_eq!(decaf_x448(&DECAF_X448_BASE_POINT, &a).0, a_public);
+    assert_eq!(decaf_x448(&b_public, &a).0, shared);
+    assert_eq!(decaf_x448(&a_public, &b).0, shared);
+}
+
+#[test]
+fn x448_reports_a_zero_output() {
+    let scalar = [0x42; 56];
+    for low_order in [[0; 56], DECAF_X448_BASE_POINT.map(|b| b / 5)] {
+        let (out, is_nonzero) = decaf_x448(&low_order, &scalar);
+        assert!(!bool::from(is_nonzero));
+        assert_eq!(out, [0; 56]);
+    }
+}
+
+#[test]
+fn precompute_wnafs_gives_the_table_of_libdecaf() {
+    let table = Point::precompute_wnafs(&Point::BASE);
+    for (computed, stored) in table.iter().zip(tables::PRECOMPUTED_WNAF) {
+        assert_eq!(computed.a.serialize(), stored.a.serialize());
+        assert_eq!(computed.b.serialize(), stored.b.serialize());
+        assert_eq!(computed.c.serialize(), stored.c.serialize());
+    }
+}
+
+#[test]
+fn base_double_scalarmul_non_secret_handles_zero_scalars() {
+    let p = Point::BASE.point_double();
+    let (zero, five) = (Scalar::ZERO, Scalar::set_unsigned(5));
+    let multiply = |a: &Scalar, b: &Scalar| Point::base_double_scalarmul_non_secret(a, &p, b);
+    assert_eq!(multiply(&zero, &zero).point_encode(), vectors::MULTIPLES[0]);
+    assert_eq!(multiply(&five, &zero).point_encode(), vectors::MULTIPLES[5]);
+    assert_eq!(
+        multiply(&zero, &five).point_encode(),
+        vectors::MULTIPLES[10]
+    );
+    assert_eq!(
+        multiply(&five, &five).point_encode(),
+        vectors::MULTIPLES[15]
+    );
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(48))]
 
@@ -201,6 +433,111 @@ proptest! {
         prop_assert!(bool::from(sum.point_valid() & difference.point_valid()));
         prop_assert_eq!(sum.point_encode(), q.point_add(&p).point_encode());
         prop_assert_eq!(difference.point_encode(), q.point_sub(&p).point_encode());
+    }
+
+    #[test]
+    fn precomputed_scalarmul_matches_the_variable_base(a in scalar()) {
+        let fixed = Point::precomputed_scalarmul(&Precomputed::BASE, &a);
+        prop_assert!(bool::from(fixed.point_valid()));
+        prop_assert_eq!(fixed.point_encode(), Point::BASE.point_scalarmul(&a).point_encode());
+    }
+
+    #[test]
+    fn precompute_serves_any_point(p in point(), a in scalar()) {
+        let table = Point::precompute(&p);
+        let fixed = Point::precomputed_scalarmul(&table, &a);
+        prop_assert_eq!(fixed.point_encode(), p.point_scalarmul(&a).point_encode());
+    }
+
+    #[test]
+    fn double_scalarmul_sums_two_products(p in point(), q in point(), a in scalar(), b in scalar()) {
+        let sum = p.point_double_scalarmul(&a, &q, &b);
+        let expected = p.point_scalarmul(&a).point_add(&q.point_scalarmul(&b));
+        prop_assert!(bool::from(sum.point_valid()));
+        prop_assert_eq!(sum.point_encode(), expected.point_encode());
+    }
+
+    #[test]
+    fn dual_scalarmul_gives_both_products(p in point(), a in scalar(), b in scalar()) {
+        let (pa, pb) = p.point_dual_scalarmul(&a, &b);
+        prop_assert!(bool::from(pa.point_valid() & pb.point_valid()));
+        prop_assert_eq!(pa.point_encode(), p.point_scalarmul(&a).point_encode());
+        prop_assert_eq!(pb.point_encode(), p.point_scalarmul(&b).point_encode());
+    }
+
+    #[test]
+    fn torque_and_pscale_keep_the_group_element(p in point(), factor in prop::collection::vec(any::<u8>(), 56)) {
+        let mut bytes = [0; 56];
+        bytes.copy_from_slice(&factor);
+        let torqued = p.point_debugging_torque();
+        let scaled = p.point_debugging_pscale(&bytes);
+        prop_assert!(bool::from(torqued.point_valid() & scaled.point_valid()));
+        prop_assert!(bool::from(torqued.point_eq(&p) & scaled.point_eq(&p)));
+        prop_assert_eq!(torqued.point_encode(), p.point_encode());
+        prop_assert_eq!(scaled.point_encode(), p.point_encode());
+        prop_assert_eq!(p.point_debugging_pscale(&[0; 56]).x.serialize(), p.x.serialize());
+    }
+
+    #[test]
+    fn batch_invert_inverts_each_element(seeds in prop::collection::vec(1u64..u64::MAX, 2..9)) {
+        let input: [FieldElement; 8] = core::array::from_fn(|i| {
+            FieldElement::literal([seeds[i % seeds.len()] >> 8, 1, 0, 0, 0, 0, 0, i as u64])
+        });
+        let input = &input[..seeds.len()];
+        let mut out = [FieldElement::ZERO; 8];
+        gf_batch_invert(&mut out[..seeds.len()], input);
+        for (inverse, element) in out.iter().zip(input) {
+            prop_assert_eq!(inverse.mul(element).serialize(), FieldElement::ONE.serialize());
+        }
+    }
+
+    #[test]
+    fn base_double_scalarmul_non_secret_sums_two_products(p in point(), a in scalar(), b in scalar()) {
+        let sum = Point::base_double_scalarmul_non_secret(&a, &p, &b);
+        let expected = Point::BASE.point_scalarmul(&a).point_add(&p.point_scalarmul(&b));
+        prop_assert!(bool::from(sum.point_valid()));
+        prop_assert_eq!(sum.point_encode(), expected.point_encode());
+    }
+
+    #[test]
+    fn eddsa_encoding_multiplies_by_four(p in point()) {
+        prop_assume!(!bool::from(p.point_eq(&Point::IDENTITY)));
+        let enc = p.point_mul_by_ratio_and_encode_like_eddsa();
+        let (decoded, is_valid) = Point::point_decode_like_eddsa_and_mul_by_ratio(&enc);
+        prop_assert!(bool::from(is_valid));
+        prop_assert!(bool::from(decoded.point_valid()));
+        let four = Scalar::set_unsigned(4);
+        prop_assert_eq!(decoded.point_encode(), p.point_scalarmul(&four).point_encode());
+    }
+
+    #[test]
+    fn x448_public_key_matches_the_ladder(bytes in prop::collection::vec(any::<u8>(), 56)) {
+        let mut scalar = [0; 56];
+        scalar.copy_from_slice(&bytes);
+        let (ladder, is_nonzero) = decaf_x448(&DECAF_X448_BASE_POINT, &scalar);
+        prop_assert!(bool::from(is_nonzero));
+        prop_assert_eq!(decaf_x448_derive_public_key(&scalar), ladder);
+    }
+
+    #[test]
+    fn x448_agrees_on_a_shared_secret(a in prop::collection::vec(any::<u8>(), 56), b in prop::collection::vec(any::<u8>(), 56)) {
+        let (mut ka, mut kb) = ([0; 56], [0; 56]);
+        ka.copy_from_slice(&a);
+        kb.copy_from_slice(&b);
+        let (pa, pb) = (decaf_x448_derive_public_key(&ka), decaf_x448_derive_public_key(&kb));
+        prop_assert_eq!(decaf_x448(&pb, &ka).0, decaf_x448(&pa, &kb).0);
+    }
+
+    #[test]
+    fn converted_eddsa_key_is_the_x448_key_of_the_same_multiple(bytes in prop::collection::vec(any::<u8>(), 56)) {
+        let mut scalar = [0; 56];
+        scalar.copy_from_slice(&bytes);
+        scalar[0] &= 0xfc;
+        scalar[55] |= 0x80;
+        let quarter = Scalar::decode_long(&scalar).halve().halve();
+        let ed = Point::precomputed_scalarmul(&Precomputed::BASE, &quarter)
+            .point_mul_by_ratio_and_encode_like_eddsa();
+        prop_assert_eq!(decaf_ed448_convert_public_key_to_x448(&ed), decaf_x448_derive_public_key(&scalar));
     }
 
     #[test]
