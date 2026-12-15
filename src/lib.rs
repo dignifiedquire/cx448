@@ -15,10 +15,19 @@ macro_rules! hazmat_mod {
             )]
             pub mod $name;
             #[cfg(not(feature = "hazmat"))]
-            #[cfg_attr(not(test), expect(dead_code, reason = "the public interface is not written yet"))]
+            #[cfg_attr(not(test), expect(dead_code, reason = "the group types are not public yet"))]
             mod $name;
         )*
     };
 }
 
 hazmat_mod!(eddsa, elligator, field, point, scalar);
+
+mod sign;
+pub mod x448;
+
+pub use shake;
+pub use sign::{
+    EdwardsScalarBytes, PointBytes, SecretKey, Signature, SignatureBytes, SigningError, SigningKey,
+    VerifyingKey,
+};
