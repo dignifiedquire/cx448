@@ -4,3 +4,5 @@
 
 #[cfg_attr(not(test), expect(dead_code, reason = "the curve is not written yet"))]
 mod field;
+#[cfg_attr(not(test), expect(dead_code, reason = "the curve is not written yet"))]
+mod scalar;
