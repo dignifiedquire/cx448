@@ -238,11 +238,11 @@ impl FieldElement {
         let mut fill = 0;
         let mut buffer: DoubleWord = 0;
         for byte in &mut serial {
-            if fill < 8 {
-                if let Some(limb) = limbs.next() {
-                    buffer |= DoubleWord::from(*limb) << fill;
-                    fill += LIMB_BITS;
-                }
+            if fill < 8
+                && let Some(limb) = limbs.next()
+            {
+                buffer |= DoubleWord::from(*limb) << fill;
+                fill += LIMB_BITS;
             }
             *byte = buffer as u8;
             fill -= 8;
