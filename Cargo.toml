@@ -55,6 +55,7 @@ unwrap_in_result = "warn"
 unwrap_used = "warn"
 
 [lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cx448_bits, values("32", "64"))'] }
 missing_copy_implementations = "warn"
 missing_debug_implementations = "warn"
 missing_docs = "warn"

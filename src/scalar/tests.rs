@@ -53,7 +53,7 @@ fn constants_match_the_order() {
 #[test]
 fn sc_subx_keeps_a_difference_that_the_extra_word_makes_positive() {
     let difference = Scalar::sc_subx(&Scalar::ZERO.0, &Scalar::ONE, &SC_P, 1);
-    assert_eq!(difference.0, [u64::MAX; 7]);
+    assert_eq!(difference.encode(), [0xff; SCALAR_SER_BYTES]);
     let difference = Scalar::sc_subx(&Scalar::ZERO.0, &Scalar::ONE, &SC_P, 0);
     assert_eq!(value(&difference), order() - 1u8);
 }

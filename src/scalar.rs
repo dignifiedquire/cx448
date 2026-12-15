@@ -7,20 +7,38 @@
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
+    clippy::cast_lossless,
     clippy::cast_sign_loss,
-    reason = "the word arithmetic keeps the low word of a chain, as the C source does"
+    clippy::unnecessary_cast,
+    trivial_numeric_casts,
+    reason = "the word arithmetic keeps the low word of a chain, and the width of a word depends on the target"
 )]
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
 /// A limb.
+#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
 pub(crate) type Word = u64;
 
 /// Twice the width of a limb.
+#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
 type DoubleWord = u128;
 
 /// Twice the width of a limb, signed.
+#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
 type SignedDoubleWord = i128;
+
+/// A limb.
+#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
+pub(crate) type Word = u32;
+
+/// Twice the width of a limb.
+#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
+type DoubleWord = u64;
+
+/// Twice the width of a limb, signed.
+#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
+type SignedDoubleWord = i64;
 
 /// The bits of a limb.
 const WBITS: u32 = Word::BITS;
@@ -34,11 +52,11 @@ pub(crate) const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
 /// The bytes of an encoded scalar.
 pub(crate) const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
 
-/// `-1 / q` modulo `2^64`.
-const MONTGOMERY_FACTOR: Word = 0x03bd_440f_ae91_8bc5;
+/// `-1 / q` modulo the limb.
+const MONTGOMERY_FACTOR: Word = 0x03bd_440f_ae91_8bc5_u64 as Word;
 
 /// The group order.
-const SC_P: Scalar = Scalar([
+const SC_P: Scalar = Scalar::literal([
     0x2378_c292_ab58_44f3,
     0x216c_c272_8dc5_8f55,
     0xc44e_db49_aed6_3690,
@@ -49,7 +67,7 @@ const SC_P: Scalar = Scalar([
 ]);
 
 /// `2^896` modulo the group order.
-const SC_R2: Scalar = Scalar([
+const SC_R2: Scalar = Scalar::literal([
     0xe353_9257_049b_9b60,
     0x7af3_2c4b_c1b1_95d9,
     0x0d66_de23_88ea_1859,
@@ -65,14 +83,21 @@ pub(crate) struct Scalar(pub(crate) [Word; SCALAR_LIMBS]);
 
 impl Scalar {
     /// The multiplicative identity.
-    pub(crate) const ONE: Self = Self([1, 0, 0, 0, 0, 0, 0]);
+    pub(crate) const ONE: Self = Self::literal([1, 0, 0, 0, 0, 0, 0]);
 
     /// The additive identity.
     pub(crate) const ZERO: Self = Self([0; SCALAR_LIMBS]);
 
     /// Returns the scalar with the given limbs of 64 bits, in little-endian order.
     pub(crate) const fn literal(limbs: [u64; 7]) -> Self {
-        Self(limbs)
+        let mut out = [0; SCALAR_LIMBS];
+        let per_limb = SCALAR_LIMBS / 7;
+        let mut i = 0;
+        while i < SCALAR_LIMBS {
+            out[i] = (limbs[i / per_limb] >> (WBITS as usize * (i % per_limb))) as Word;
+            i += 1;
+        }
+        Self(out)
     }
 
     /// Returns `{extra, accum} - sub`, plus `p` if that is negative, for `extra` of at most one.
@@ -131,8 +156,8 @@ impl Scalar {
             hi_carry = (chain >> WBITS) as Word;
         }
 
-        let [a0, a1, a2, a3, a4, a5, a6, _] = accum;
-        Self::sc_subx(&[a0, a1, a2, a3, a4, a5, a6], &SC_P, &SC_P, hi_carry)
+        let low: [Word; SCALAR_LIMBS] = core::array::from_fn(|i| accum[i]);
+        Self::sc_subx(&low, &SC_P, &SC_P, hi_carry)
     }
 
     /// Returns `self * b`.
@@ -227,8 +252,12 @@ impl Scalar {
 
     /// Returns the scalar `w`.
     pub(crate) fn set_unsigned(w: u64) -> Self {
+        let mut w = w;
         let mut out = Self::ZERO;
-        out.0[0] = w;
+        for limb in out.0.iter_mut().take(size_of::<u64>() / size_of::<Word>()) {
+            *limb = w as Word;
+            w = w.checked_shr(WBITS).unwrap_or(0);
+        }
         out
     }
 

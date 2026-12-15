@@ -33,6 +33,11 @@ pub(super) const ONE: Limbs = [1, 0, 0, 0, 0, 0, 0, 0];
 /// Unreduced additions an operand of [`mul`] tolerates. Every addition here reduces.
 pub(super) const HEADROOM: u32 = 9999;
 
+/// Returns the limbs of eight limbs of 56 bits.
+pub(super) const fn literal(limbs: [u64; 8]) -> Limbs {
+    limbs
+}
+
 /// Returns whether every limb is below `2^bits`.
 fn is_below(a: &Limbs, bits: u32) -> bool {
     a.iter().all(|limb| limb >> bits == 0)

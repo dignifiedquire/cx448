@@ -8,8 +8,11 @@
 #![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
+    clippy::cast_lossless,
     clippy::cast_sign_loss,
-    reason = "the window arithmetic keeps a few low bits of a word, as the C source does"
+    clippy::unnecessary_cast,
+    trivial_numeric_casts,
+    reason = "the window arithmetic keeps a few low bits of a word, and the width of a word depends on the target"
 )]
 
 mod tables;
@@ -216,7 +219,7 @@ fn recode_wnaf<const N: usize>(scalar: &Scalar, table_bits: usize) -> ([SmvtCont
     // in the actual code that uses it, all for an expected reduction of like 1/5 op.
     // Probably not worth it.
 
-    let mut current: u64 = scalar.0[0] & 0xFFFF;
+    let mut current: u64 = (scalar.0[0] & 0xFFFF) as u64;
     let mask: u32 = (1 << (table_bits + 1)) - 1;
 
     const B_OVER_16: usize = size_of::<Word>() / 2;

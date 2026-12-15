@@ -3,11 +3,18 @@
 //! The functions follow `field.h`, `f_generic.tmpl.c` and `p448/f_arithmetic.c` of libdecaf
 //! (Copyright (c) 2014 Cryptography Research, Inc., MIT License), and keep their names.
 
+#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
+mod limb28;
+#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
 mod limb56;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
-use limb56::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
+#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
+use limb28 as limbs;
+#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
+use limb56 as limbs;
+use limbs::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
 
 /// The bytes of a serialized element.
 pub(crate) const SER_BYTES: usize = 56;
@@ -21,22 +28,22 @@ pub(crate) struct FieldElement(Limbs);
 
 impl FieldElement {
     /// The additive identity.
-    pub(crate) const ZERO: Self = Self(limb56::ZERO);
+    pub(crate) const ZERO: Self = Self(limbs::ZERO);
 
     /// The multiplicative identity.
-    pub(crate) const ONE: Self = Self(limb56::ONE);
+    pub(crate) const ONE: Self = Self(limbs::ONE);
 
     /// Unreduced additions an operand of a multiplication tolerates.
-    pub(crate) const HEADROOM: u32 = limb56::HEADROOM;
+    pub(crate) const HEADROOM: u32 = limbs::HEADROOM;
 
     /// Returns the element with the given limbs of 56 bits, in little-endian order.
     pub(crate) const fn literal(limbs: [u64; 8]) -> Self {
-        Self(limbs)
+        Self(limbs::literal(limbs))
     }
 
     /// Returns `self` with the carries of its limbs propagated once.
     pub(crate) fn weak_reduce(&self) -> Self {
-        Self(limb56::weak_reduce(&self.0))
+        Self(limbs::weak_reduce(&self.0))
     }
 
     /// Returns the canonical representative.
@@ -48,7 +55,7 @@ impl FieldElement {
     )]
     pub(crate) fn strong_reduce(&self) -> Self {
         // The total is less than 2p after this.
-        let mut a = limb56::weak_reduce(&self.0);
+        let mut a = limbs::weak_reduce(&self.0);
 
         // Compute the total minus p. The carry is -1 if the total was below p.
         let mut scarry: SignedDoubleWord = 0;
@@ -73,18 +80,18 @@ impl FieldElement {
 
     /// Returns `self + b`.
     pub(crate) fn add(&self, b: &Self) -> Self {
-        Self(limb56::weak_reduce(&limb56::add_raw(&self.0, &b.0)))
+        Self(limbs::weak_reduce(&limbs::add_raw(&self.0, &b.0)))
     }
 
     /// Returns `self - b`.
     pub(crate) fn sub(&self, b: &Self) -> Self {
-        let c = limb56::bias(&limb56::sub_raw(&self.0, &b.0), 2);
-        Self(limb56::weak_reduce(&c))
+        let c = limbs::bias(&limbs::sub_raw(&self.0, &b.0), 2);
+        Self(limbs::weak_reduce(&c))
     }
 
     /// Returns `self + b` without reducing.
     pub(crate) fn add_nr(&self, b: &Self) -> Self {
-        Self(limb56::add_raw(&self.0, &b.0))
+        Self(limbs::add_raw(&self.0, &b.0))
     }
 
     /// Returns `self - b`, biased by `2p` without reducing.
@@ -94,9 +101,9 @@ impl FieldElement {
 
     /// Returns `self - b`, biased by `amt * p` without reducing.
     pub(crate) fn subx_nr(&self, b: &Self, amt: u32) -> Self {
-        let c = limb56::bias(&limb56::sub_raw(&self.0, &b.0), amt);
-        if limb56::HEADROOM < amt + 1 {
-            Self(limb56::weak_reduce(&c))
+        let c = limbs::bias(&limbs::sub_raw(&self.0, &b.0), amt);
+        if limbs::HEADROOM < amt + 1 {
+            Self(limbs::weak_reduce(&c))
         } else {
             Self(c)
         }
@@ -104,12 +111,12 @@ impl FieldElement {
 
     /// Returns `self * b`.
     pub(crate) fn mul(&self, b: &Self) -> Self {
-        Self(limb56::mul(&self.0, &b.0))
+        Self(limbs::mul(&self.0, &b.0))
     }
 
     /// Returns `self * self`.
     pub(crate) fn sqr(&self) -> Self {
-        Self(limb56::sqr(&self.0))
+        Self(limbs::sqr(&self.0))
     }
 
     /// Returns `self^(2^n)`, for `n` of at least one.
@@ -124,7 +131,7 @@ impl FieldElement {
 
     /// Returns `self * w`.
     pub(crate) fn mulw_unsigned(&self, w: u32) -> Self {
-        Self(limb56::mulw_unsigned(&self.0, w))
+        Self(limbs::mulw_unsigned(&self.0, w))
     }
 
     /// Returns `self * w`. The time depends on the sign of `w`.
@@ -252,7 +259,7 @@ impl FieldElement {
         reason = "the masks keep the low bits, and the carry is 0 or -1"
     )]
     pub(crate) fn deserialize(serial: &[u8; SER_BYTES], hi_nmask: u8) -> (Self, Choice) {
-        let mut x = limb56::ZERO;
+        let mut x = limbs::ZERO;
         let mut bytes = serial.iter().enumerate();
         let mut fill = 0;
         let mut buffer: DoubleWord = 0;
