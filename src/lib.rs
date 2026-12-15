@@ -15,7 +15,7 @@ macro_rules! hazmat_mod {
             )]
             pub mod $name;
             #[cfg(not(feature = "hazmat"))]
-            #[cfg_attr(not(test), expect(dead_code, reason = "the group types are not public yet"))]
+            #[cfg_attr(not(test), allow(dead_code, reason = "the public types do not use every function"))]
             mod $name;
         )*
     };
@@ -23,8 +23,15 @@ macro_rules! hazmat_mod {
 
 hazmat_mod!(eddsa, elligator, field, point, scalar);
 
+mod decaf;
+mod scalars;
 mod sign;
 pub mod x448;
+
+pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
+pub use scalars::{
+    DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
+};
 
 pub use shake;
 pub use sign::{
