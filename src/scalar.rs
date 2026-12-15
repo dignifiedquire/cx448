@@ -342,9 +342,9 @@ impl Scalar {
 
     /// Returns `self / 2`.
     pub fn halve(&self) -> Self {
-        // A mask the compiler can see through becomes a branch on the low bit.
-        let is_odd = Choice::from((self.0[0] & 1) as u8);
-        let mask = Word::conditional_select(&0, &Word::MAX, is_odd);
+        // The compiler turns the plain mask `-(a & 1)` into a branch on the low bit in some
+        // contexts. cargo-checkct checks that it does not here.
+        let mask = core::hint::select_unpredictable(self.0[0] & 1 == 1, Word::MAX, 0);
         let mut out = [0; SCALAR_LIMBS];
         let mut chain: DoubleWord = 0;
         for i in 0..SCALAR_LIMBS {

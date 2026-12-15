@@ -9,7 +9,7 @@ license = "Apache-2.0 OR MIT"
 readme = "README.md"
 repository = "https://github.com/dignifiedquire/cx448"
 edition = "2024"
-rust-version = "1.87"
+rust-version = "1.88"
 
 [dependencies]
 shake = { version = "0.1", default-features = false }
