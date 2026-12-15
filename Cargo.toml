@@ -12,6 +12,7 @@ edition = "2024"
 rust-version = "1.87"
 
 [dependencies]
+shake = { version = "0.1", default-features = false }
 subtle = { version = "2.6", default-features = false }
 
 [dev-dependencies]
