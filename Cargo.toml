@@ -1,43 +1,61 @@
 [package]
 name = "cx448"
-version = "0.1.1"
-categories = ["cryptography"]
-description = """A pure-Rust implementation of Ed448 and Curve448 and Decaf.
-This crate also includes signing and verifying of Ed448 signatures, and x448.
-"""
+version = "0.2.0-pre.0"
+categories = ["cryptography", "no-std"]
+description = "A pure-Rust implementation of Curve448: X448, Ed448 and Decaf448."
 documentation = "https://docs.rs/cx448"
-homepage = "https://docs.rs/cx448"
 keywords = ["cryptography", "decaf", "ed448", "ed448-goldilocks", "x448"]
 license = "BSD-3-Clause"
 readme = "README.md"
 repository = "https://github.com/dignifiedquire/cx448"
-edition = "2021"
-rust-version = "1.83"
+edition = "2024"
+rust-version = "1.87"
 
 [dependencies]
-crypto-bigint = { version = "0.5.5", features = ["generic-array"], default-features = false }
-crypto_signature = { version = "2.2", default-features = false, features = ["digest", "rand_core"], optional = true, package = "signature" }
-elliptic-curve = { version = "0.13", features = ["arithmetic", "bits", "hash2curve", "jwk", "pkcs8", "pem", "sec1"] }
-pkcs8 = { version = "0.10", features = ["alloc"], optional = true }
-rand_core = { version = "0.6", default-features = false }
-serdect = { version = "0.3.0", optional = true }
-sha3 = { version = "0.10", default-features = false }
 subtle = { version = "2.6", default-features = false }
-zeroize = { version = "1.8", default-features = false, optional = true }
-
-[features]
-default = ["std", "signing", "pkcs8"]
-alloc = ["serdect/alloc", "zeroize/alloc"]
-pkcs8 = ["dep:pkcs8"]
-signing = ["dep:crypto_signature", "zeroize"]
-serde = ["dep:serdect"]
-std = ["serdect/default", "zeroize/default", "crypto_signature/std"]
-zeroize = ["dep:zeroize"]
 
 [dev-dependencies]
-hex-literal = "0.4"
-hex = "0.4"
-rand = "0.8"
-rand_chacha = "0.3"
-serde_bare = "0.5"
-serde_json = "1.0"
+fiat-crypto = { version = "0.3", default-features = false }
+proptest = "1"
+
+[lints.clippy]
+borrow_as_ptr = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+checked_conversions = "warn"
+from_iter_instead_of_collect = "warn"
+implicit_saturating_sub = "warn"
+manual_assert = "warn"
+map_unwrap_or = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+mod_module_files = "warn"
+must_use_candidate = "warn"
+needless_range_loop = "allow"
+ptr_as_ptr = "warn"
+redundant_closure_for_method_calls = "warn"
+ref_as_ptr = "warn"
+return_self_not_must_use = "warn"
+semicolon_if_nothing_returned = "warn"
+trivially_copy_pass_by_ref = "warn"
+std_instead_of_alloc = "warn"
+std_instead_of_core = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "warn"
+
+[lints.rust]
+missing_copy_implementations = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[package.metadata.docs.rs]
+all-features = true

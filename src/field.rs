@@ -1,31 +1,138 @@
-mod element;
-mod scalar;
+//! The field of integers modulo `p = 2^448 - 2^224 - 1`.
 
-pub(crate) use element::*;
-pub use scalar::{Scalar, ScalarBytes, WideScalarBytes, MODULUS_LIMBS, ORDER, WIDE_ORDER};
+mod limb56;
 
-use crate::curve::edwards::EdwardsPoint;
-use crate::curve::twedwards::extended::ExtendedPoint as TwExtendedPoint;
+use core::ops::{Add, Mul, Neg, Sub};
 
-use elliptic_curve::bigint::{
-    impl_modulus,
-    modular::constant_mod::{Residue as ConstMontyForm, ResidueParams as ConstMontyParams},
-    U448,
-};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
-impl_modulus!(MODULUS, U448, "fffffffffffffffffffffffffffffffffffffffffffffffffffffffeffffffffffffffffffffffffffffffffffffffffffffffffffffffff");
-pub(crate) type ConstMontyType = ConstMontyForm<MODULUS, { MODULUS::LIMBS }>;
+use limb56::Limbs;
 
-pub const GOLDILOCKS_BASE_POINT: EdwardsPoint = EdwardsPoint {
-    X: FieldElement(ConstMontyType::new(&U448::from_be_hex("4f1970c66bed0ded221d15a622bf36da9e146570470f1767ea6de324a3d3a46412ae1af72ab66511433b80e18b00938e2626a82bc70cc05e"))),
-    Y: FieldElement(ConstMontyType::new(&U448::from_be_hex("693f46716eb6bc248876203756c9c7624bea73736ca3984087789c1e05a0c2d73ad3ff1ce67c39c4fdbd132c4ed7c8ad9808795bf230fa14"))),
-    Z: FieldElement::ONE,
-    T: FieldElement(ConstMontyType::new(&U448::from_be_hex("c75eb58aee221c6ccec39d2d508d91c9c5056a183f8451d260d71667e2356d58f179de90b5b27da1f78fa07d85662d1deb06624e82af95f3"))),
-};
+/// An element of the field of integers modulo `p = 2^448 - 2^224 - 1`.
+///
+/// An addition takes the results of other operations and returns limbs below `2^58`. Every
+/// other operation takes limbs below `2^60`, or `2^57` to subtract, and returns them below `2^57`.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct FieldElement(Limbs);
 
-pub const TWISTED_EDWARDS_BASE_POINT: TwExtendedPoint = TwExtendedPoint {
-    X: FieldElement(ConstMontyType::new(&U448::from_be_hex("7ffffffffffffffffffffffffffffffffffffffffffffffffffffffe80000000000000000000000000000000000000000000000000000000"))),
-    Y: FieldElement(ConstMontyType::new(&U448::from_be_hex("8508de14f04286d48d06c13078ca240805264370504c74c393d5242c5045271414181844d73f48e5199b0c1e3ab470a1c86079b4dfdd4a64"))),
-    Z: FieldElement::ONE,
-    T: FieldElement(ConstMontyType::new(&U448::from_be_hex("6d3669e173c6a450e23d5682a9ffe1ddc2b86da60f794be956382384a319b57519c9854dde98e342140362071833f4e093e3c816dc198105"))),
-};
+impl FieldElement {
+    /// The additive identity.
+    pub(crate) const ZERO: Self = Self(limb56::ZERO);
+
+    /// The multiplicative identity.
+    pub(crate) const ONE: Self = Self(limb56::ONE);
+
+    /// Returns the element with the given little-endian bytes, reduced modulo `p`.
+    pub(crate) fn from_bytes(bytes: &[u8; 56]) -> Self {
+        Self(limb56::from_bytes(bytes))
+    }
+
+    /// Returns the little-endian bytes of the canonical representative.
+    pub(crate) fn to_bytes(self) -> [u8; 56] {
+        limb56::to_bytes(&self.0)
+    }
+
+    /// Returns `self * self`.
+    pub(crate) fn square(&self) -> Self {
+        Self(limb56::square(&self.0))
+    }
+
+    /// Returns `self^(2^n)`, for `n` of at least one.
+    pub(crate) fn square_n(&self, n: u32) -> Self {
+        let mut out = self.square();
+        for _ in 1..n {
+            out = out.square();
+        }
+        out
+    }
+
+    /// Returns `self * b`.
+    pub(crate) fn mul_small(&self, b: u32) -> Self {
+        Self(limb56::mul_small(&self.0, b))
+    }
+
+    /// Returns `self^((p - 3) / 4)`, the inverse square root of a nonzero square up to sign.
+    pub(crate) fn inverse_square_root(&self) -> Self {
+        // The chain of `gf_isr` in libdecaf: 445 squarings and 12 multiplications.
+        let x = self;
+        let x2 = &x.square() * x; // 2^2 - 1
+        let x3 = &x2.square() * x; // 2^3 - 1
+        let x6 = &x3.square_n(3) * &x3; // 2^6 - 1
+        let x9 = &x6.square_n(3) * &x3; // 2^9 - 1
+        let x18 = &x9.square_n(9) * &x9; // 2^18 - 1
+        let x19 = &x18.square() * x; // 2^19 - 1
+        let x37 = &x19.square_n(18) * &x18; // 2^37 - 1
+        let x74 = &x37.square_n(37) * &x37; // 2^74 - 1
+        let x111 = &x74.square_n(37) * &x37; // 2^111 - 1
+        let x222 = &x111.square_n(111) * &x111; // 2^222 - 1
+        let x223 = &x222.square() * x; // 2^223 - 1
+        &x223.square_n(223) * &x222 // 2^446 - 2^222 - 1
+    }
+
+    /// Returns `1 / self`, or zero for zero.
+    pub(crate) fn invert(&self) -> Self {
+        // With s = self^2, s^((p - 3) / 4) is self^((p - 3) / 2), and its square times self
+        // is self^(p - 2).
+        let r = self.square().inverse_square_root();
+        &r.square() * self
+    }
+
+    /// Returns whether `self` is zero.
+    pub(crate) fn is_zero(&self) -> Choice {
+        self.ct_eq(&Self::ZERO)
+    }
+
+    /// Returns whether the canonical representative is odd.
+    pub(crate) fn is_odd(&self) -> Choice {
+        Choice::from(self.to_bytes()[0] & 1)
+    }
+}
+
+impl Add<&FieldElement> for &FieldElement {
+    type Output = FieldElement;
+
+    fn add(self, rhs: &FieldElement) -> FieldElement {
+        FieldElement(limb56::add(&self.0, &rhs.0))
+    }
+}
+
+impl Sub<&FieldElement> for &FieldElement {
+    type Output = FieldElement;
+
+    fn sub(self, rhs: &FieldElement) -> FieldElement {
+        FieldElement(limb56::sub(&self.0, &rhs.0))
+    }
+}
+
+impl Neg for &FieldElement {
+    type Output = FieldElement;
+
+    fn neg(self) -> FieldElement {
+        FieldElement(limb56::sub(&limb56::ZERO, &self.0))
+    }
+}
+
+impl Mul<&FieldElement> for &FieldElement {
+    type Output = FieldElement;
+
+    fn mul(self, rhs: &FieldElement) -> FieldElement {
+        FieldElement(limb56::mul(&self.0, &rhs.0))
+    }
+}
+
+impl ConditionallySelectable for FieldElement {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self(core::array::from_fn(|i| {
+            u64::conditional_select(&a.0[i], &b.0[i], choice)
+        }))
+    }
+}
+
+impl ConstantTimeEq for FieldElement {
+    fn ct_eq(&self, other: &Self) -> Choice {
+        self.to_bytes().ct_eq(&other.to_bytes())
+    }
+}
+
+#[cfg(test)]
+mod tests;
