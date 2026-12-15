@@ -124,7 +124,7 @@ impl SigningKey {
     pub fn sign_raw(&self, message: &[u8]) -> Signature {
         // An empty context is never too long.
         self.sign_ctx(&[], message)
-            .unwrap_or(Signature::from_bytes(&[0; 114]))
+            .unwrap_or_else(|_| Signature::from_bytes(&[0; 114]))
     }
 
     /// Returns the signature of `message` with `context`, the "Ed448" mode.

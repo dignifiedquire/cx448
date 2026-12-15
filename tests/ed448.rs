@@ -1,5 +1,10 @@
 //! Ed448 through the public interface.
 
+#![allow(
+    clippy::expect_used,
+    reason = "the loader of the test vectors runs only inside tests"
+)]
+
 #[path = "../src/eddsa/tests/vectors.rs"]
 mod vectors;
 

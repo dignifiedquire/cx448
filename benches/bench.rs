@@ -3,7 +3,7 @@
 #![allow(missing_docs, reason = "benchmarks")]
 #![allow(clippy::unwrap_used, reason = "benchmarks")]
 
-use core::hint::black_box;
+use core::{array, hint::black_box};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use cx448::{
@@ -19,7 +19,7 @@ use cx448::{
 /// Returns bytes that differ for each `seed`.
 fn bytes<const N: usize>(seed: u8) -> [u8; N] {
     let mut state = u64::from(seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
-    core::array::from_fn(|_| {
+    array::from_fn(|_| {
         state ^= state << 13;
         state ^= state >> 7;
         state ^= state << 17;

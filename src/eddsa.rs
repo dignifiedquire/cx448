@@ -4,6 +4,7 @@
 //! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
 //! their names.
 
+use core::error::Error;
 use core::fmt;
 
 use shake::{
@@ -81,7 +82,7 @@ impl fmt::Display for SigningError {
     }
 }
 
-impl core::error::Error for SigningError {}
+impl Error for SigningError {}
 
 /// An Ed448 private key: the seed that the secret scalar and the nonce prefix come from.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
@@ -155,7 +156,11 @@ impl zeroize::ZeroizeOnDrop for Keypair {}
 /// Clears a buffer that held key material.
 #[cfg_attr(
     not(feature = "zeroize"),
-    allow(unused_variables, clippy::needless_pass_by_ref_mut)
+    allow(
+        unused_variables,
+        clippy::needless_pass_by_ref_mut,
+        reason = "the buffer is cleared only under the zeroize feature"
+    )
 )]
 fn decaf_bzero(buffer: &mut [u8]) {
     #[cfg(feature = "zeroize")]

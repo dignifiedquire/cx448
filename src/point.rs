@@ -17,6 +17,9 @@
 
 mod tables;
 
+use core::fmt;
+use core::array;
+
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::{
@@ -76,8 +79,8 @@ pub struct XCoordinate(pub [u8; X_PUBLIC_BYTES]);
 #[derive(Clone)]
 pub struct XPrivateKey(pub [u8; X_PRIVATE_BYTES]);
 
-impl core::fmt::Debug for XPrivateKey {
-    fn fmt(&self, f: &mut core::fmt::Formatter<'_>) -> core::fmt::Result {
+impl fmt::Debug for XPrivateKey {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("XPrivateKey").finish_non_exhaustive()
     }
 }
@@ -388,7 +391,7 @@ fn batch_normalize_niels<const N: usize>(table: &[PNiels; N]) -> [Niels; N] {
     let mut zis = [FieldElement::ZERO; N];
     gf_batch_invert(&mut zis, &zs);
 
-    core::array::from_fn(|i| Niels {
+    array::from_fn(|i| Niels {
         a: table[i].a.mul(&zis[i]).strong_reduce(),
         b: table[i].b.mul(&zis[i]).strong_reduce(),
         c: table[i].c.mul(&zis[i]).strong_reduce(),

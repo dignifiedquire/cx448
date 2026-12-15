@@ -1,5 +1,6 @@
 //! The Decaf448 group of RFC 9496, a group of prime order built on Ed448-Goldilocks.
 
+use core::error::Error;
 use core::{
     fmt::{self, Debug, Formatter},
     iter::Sum,
@@ -189,18 +190,18 @@ impl Mul<&DecafScalar> for &DecafPoint {
 }
 
 impl Mul<DecafScalar> for DecafPoint {
-    type Output = DecafPoint;
+    type Output = Self;
 
-    fn mul(self, scalar: DecafScalar) -> DecafPoint {
-        DecafPoint(self.0.point_scalarmul(&scalar.0))
+    fn mul(self, scalar: DecafScalar) -> Self {
+        Self(self.0.point_scalarmul(&scalar.0))
     }
 }
 
 impl Mul<&DecafScalar> for DecafPoint {
-    type Output = DecafPoint;
+    type Output = Self;
 
-    fn mul(self, scalar: &DecafScalar) -> DecafPoint {
-        DecafPoint(self.0.point_scalarmul(&scalar.0))
+    fn mul(self, scalar: &DecafScalar) -> Self {
+        Self(self.0.point_scalarmul(&scalar.0))
     }
 }
 
@@ -246,7 +247,7 @@ impl Sum for DecafPoint {
     }
 }
 
-impl<'a> Sum<&'a DecafPoint> for DecafPoint {
+impl<'a> Sum<&'a Self> for DecafPoint {
     fn sum<I: Iterator<Item = &'a Self>>(iter: I) -> Self {
         iter.fold(Self::IDENTITY, |sum, point| sum + point)
     }
@@ -293,7 +294,7 @@ impl fmt::Display for DecodeError {
     }
 }
 
-impl core::error::Error for DecodeError {}
+impl Error for DecodeError {}
 
 /// The encoding of an element of the Decaf448 group, which may be invalid.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]

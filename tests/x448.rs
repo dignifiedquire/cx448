@@ -1,5 +1,10 @@
 //! X448 through the public interface.
 
+#![allow(
+    clippy::expect_used,
+    reason = "the loader of the test vectors runs only inside tests"
+)]
+
 use cx448::x448::{
     EphemeralSecret, PublicKey, StaticSecret, X448_BASEPOINT_BYTES, x448, x448_unchecked,
 };

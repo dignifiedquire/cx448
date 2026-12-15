@@ -147,15 +147,29 @@ jobs:
           jobs: 1
           checks: control-flow,memory-access,dividend,divisor
 
+  # Lints the library, the tests and the benchmark in every feature set and both limb widths.
   clippy:
     runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        features:
+          - --no-default-features
+          - --features hazmat
+          - --features rand_core
+          - --features zeroize
+          - --all-features
+        rustflags:
+          - ""
+          - --cfg cpubits="32"
+    env:
+      RUSTFLAGS: ${{ matrix.rustflags }}
     steps:
       - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@master
         with:
           toolchain: 1.89 # pinned to prevent breakages when new stable versions are released
           components: clippy
-      - run: cargo clippy --all-targets --all-features -- -D warnings
+      - run: cargo clippy --all-targets ${{ matrix.features }} -- -D warnings
 
   doc:
     runs-on: ubuntu-latest

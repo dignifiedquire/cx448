@@ -16,6 +16,7 @@ macro_rules! hazmat_mod {
             pub mod $name;
             #[cfg(not(feature = "hazmat"))]
             #[cfg_attr(not(test), allow(dead_code, reason = "the public types do not use every function"))]
+            #[allow(unreachable_pub, reason = "the items are public under the hazmat feature")]
             mod $name;
         )*
     };

@@ -1,6 +1,8 @@
 mod vectors;
 mod wycheproof;
 
+use core::array;
+
 use proptest::prelude::*;
 use subtle::Choice;
 
@@ -479,7 +481,7 @@ proptest! {
 
     #[test]
     fn batch_invert_inverts_each_element(seeds in prop::collection::vec(1u64..u64::MAX, 2..9)) {
-        let input: [FieldElement; 8] = core::array::from_fn(|i| {
+        let input: [FieldElement; 8] = array::from_fn(|i| {
             FieldElement::literal([seeds[i % seeds.len()] >> 8, 1, 0, 0, 0, 0, 0, i as u64])
         });
         let input = &input[..seeds.len()];

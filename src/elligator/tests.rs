@@ -4,6 +4,7 @@ use proptest::prelude::*;
 
 use super::Hint;
 use crate::{
+    field::FieldElement,
     point::Point,
     scalar::{SCALAR_SER_BYTES, Scalar},
 };
@@ -48,8 +49,8 @@ fn from_hash_nonuniform_maps_zero_to_the_identity() {
 fn invert_elligator_nonuniform_finds_the_preimages_of_the_identity() {
     let mut one = [0; 56];
     one[0] = 1;
-    let minus_one = crate::field::FieldElement::ZERO
-        .sub(&crate::field::FieldElement::ONE)
+    let minus_one = FieldElement::ZERO
+        .sub(&FieldElement::ONE)
         .serialize();
     for ser in [[0; 56], one, minus_one] {
         let p = Point::point_from_hash_nonuniform(&ser);
@@ -70,8 +71,8 @@ proptest! {
     fn from_hash_nonuniform_gives_a_valid_point_and_ignores_the_sign(ser in bytes56()) {
         let p = Point::point_from_hash_nonuniform(&ser);
         prop_assert!(bool::from(p.point_valid()));
-        let r0 = crate::field::FieldElement::deserialize_reduce(&ser);
-        let negated = crate::field::FieldElement::ZERO.sub(&r0).serialize();
+        let r0 = FieldElement::deserialize_reduce(&ser);
+        let negated = FieldElement::ZERO.sub(&r0).serialize();
         let q = Point::point_from_hash_nonuniform(&negated);
         prop_assert_eq!(p.point_encode(), q.point_encode());
     }
@@ -94,7 +95,7 @@ proptest! {
 
     #[test]
     fn nonuniform_inputs_are_found_by_some_hint(ser in bytes56()) {
-        let r0 = crate::field::FieldElement::deserialize_reduce(&ser);
+        let r0 = FieldElement::deserialize_reduce(&ser);
         let canonical = r0.serialize();
         let p = Point::point_from_hash_nonuniform(&canonical);
         let is_recovered = Hint::ALL.iter().any(|hint| {
