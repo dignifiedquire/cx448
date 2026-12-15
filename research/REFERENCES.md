@@ -649,6 +649,33 @@ Costs are as the cited source states them. "Abstract" marks a figure taken from 
 
 ---
 
+## Obtained by hand on 2026-12-15
+
+These twenty papers were downloaded by hand from ePrint after the first pass, and are in `papers/` with checksums in `papers.sha256`. For each, the title on the first page was checked against the entry and the page count was read. The annotations of these papers in the sections above were written from abstract pages and are not yet revised against the full text. The table "Not found or not downloaded" below still lists them as it stood before.
+
+| Paper | Identifier | File | Pages |
+| --- | --- | --- | --- |
+| Hisil, Wong, Carter, Dawson, "Twisted Edwards curves revisited" | ePrint 2008/522 | `hisil-2008-twisted-edwards-revisited.pdf` | 17 |
+| Oliveira et al., "How to (pre-)compute a ladder" | ePrint 2017/264 | `oliveira-2017-precompute-ladder.pdf` | 22 |
+| Nath, Sarkar, "Efficient arithmetic in (pseudo-)Mersenne prime order fields" | ePrint 2018/985 | `nath-sarkar-2018-pseudo-mersenne-arithmetic.pdf` | 37 |
+| Nath, Sarkar, "Security and efficiency trade-offs for elliptic curve Diffie-Hellman at the 128-bit and 224-bit security levels" | ePrint 2019/1259 | `nath-sarkar-2019-ecdh-tradeoffs.pdf` | 15 |
+| Nath, Sarkar, "Efficient 4-way vectorizations of the Montgomery ladder" | ePrint 2020/378 | `nath-sarkar-2020-4way-ladder.pdf` | 24 |
+| Shelton, "A note on 'Reduction modulo 2^448 - 2^224 - 1'" | ePrint 2021/804 | `shelton-2021-note-reduction-448.pdf` | 4 |
+| Pornin, "Optimized binary GCD for modular inversion" | ePrint 2020/972 | `pornin-2020-binary-gcd-inversion.pdf` | 16 |
+| Pornin, "Optimized lattice basis reduction in dimension 2, and fast Schnorr and EdDSA signature verification" | ePrint 2020/454 | `pornin-2020-lattice-reduction-verification.pdf` | 16 |
+| Pornin, "Point-halving and subgroup membership in twisted Edwards curves" | ePrint 2022/1164 | `pornin-2022-point-halving.pdf` | 7 |
+| Hamburg, "Computing the Jacobi symbol using Bernstein-Yang" | ePrint 2021/1271 | `hamburg-2021-jacobi-bernstein-yang.pdf` | 9 |
+| Aranha, Hvass, Spitters, Tibouchi, "Faster constant-time evaluation of the Kronecker symbol with application to elliptic curve hashing" | ePrint 2023/1261 | `aranha-2023-kronecker-symbol.pdf` | 11 |
+| Scott, "On inversion modulo pseudo-Mersenne primes" | ePrint 2018/1038 | `scott-2018-inversion-pseudo-mersenne.pdf` | 11 |
+| Chalkias, Garillot, Nikolaenko, "Taming the many EdDSAs" | ePrint 2020/1244 | `chalkias-2020-taming-eddsas.pdf` | 24 |
+| Brendel, Cremers, Jackson, Zhao, "The provable security of Ed25519" | ePrint 2020/823 | `brendel-2020-provable-security-ed25519.pdf` | 26 |
+| Cremers, Jackson, "Prime, order please!" | ePrint 2019/526 | `cremers-jackson-2019-prime-order-please.pdf` | 23 |
+| Samwel, Batina, Bertoni, Daemen, Susella, "Breaking Ed25519 in WolfSSL" | ePrint 2017/985 | `samwel-2017-breaking-ed25519-wolfssl.pdf` | 20 |
+| Poddebniak et al., "Attacking deterministic signature schemes using fault attacks" | ePrint 2017/1014 | `poddebniak-2017-fault-attacks-deterministic-signatures.pdf` | 21 |
+| Seo, Azarderakhsh, "Curve448 on 32-bit ARM Cortex-M4" | ePrint 2021/1355 | `seo-azarderakhsh-2021-curve448-cortex-m4.pdf` | 14 |
+| Lenngren, "Assembly optimised Curve25519 and Curve448 implementations for ARM Cortex-M4 and Cortex-M33" | ePrint 2025/523 | `lenngren-2025-curve448-cortex-m4-m33.pdf` | 19 |
+| Bisheh-Niasar, Azarderakhsh, Mozaffari Kermani, "Optimized architectures for elliptic curve cryptography over Curve448" | ePrint 2020/1338 | `bisheh-niasar-2020-curve448-architectures.pdf` | 19 |
+
 ## Not found or not downloaded
 
 Every ePrint number in this list was confirmed against the title and authors on the ePrint abstract page. The PDF could not be fetched because ePrint blocks automated PDF download, and no other legitimate open copy was found.
