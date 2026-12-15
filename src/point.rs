@@ -683,6 +683,7 @@ impl Point {
     }
 
     /// Adds the point `(a, b, c)`, whose scaling `self.z` already carries.
+    #[inline(always)]
     fn add_scaled_niels(
         &mut self,
         ea: &FieldElement,
@@ -713,6 +714,7 @@ impl Point {
     }
 
     /// Subtracts the point `(a, b, c)`, whose scaling `self.z` already carries.
+    #[inline(always)]
     fn sub_scaled_niels(
         &mut self,
         ea: &FieldElement,
