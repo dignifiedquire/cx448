@@ -1213,6 +1213,33 @@ impl Point {
     }
 }
 
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for Point {
+    fn zeroize(&mut self) {
+        self.x.zeroize();
+        self.y.zeroize();
+        self.z.zeroize();
+        self.t.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for Niels {
+    fn zeroize(&mut self) {
+        self.a.zeroize();
+        self.b.zeroize();
+        self.c.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for PNiels {
+    fn zeroize(&mut self) {
+        self.n.zeroize();
+        self.z.zeroize();
+    }
+}
+
 /// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
 /// it is nonzero.
 pub(crate) fn decaf_x448(
@@ -1310,6 +1337,8 @@ pub(crate) fn decaf_x448_derive_public_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u
     scalar2[X_PRIVATE_BYTES - 1] |= 1 << ((X_PRIVATE_BITS + 7) % 8);
 
     let mut the_scalar = Scalar::decode_long(&scalar2);
+    #[cfg(feature = "zeroize")]
+    zeroize::Zeroize::zeroize(&mut scalar2);
 
     // Compensate for the encoding ratio
     let mut i = 1;

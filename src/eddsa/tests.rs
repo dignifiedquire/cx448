@@ -237,6 +237,33 @@ fn a_context_of_256_bytes_is_rejected() {
     );
 }
 
+#[cfg(feature = "zeroize")]
+#[test]
+fn zeroize_clears_a_key_pair_and_the_arithmetic_types() {
+    use zeroize::Zeroize;
+
+    use crate::{field::FieldElement, point::Point, scalar::Scalar};
+
+    let mut keypair = Keypair::decaf_ed448_derive_keypair(&VECTORS[0].secret_key);
+    keypair.zeroize();
+    assert_eq!(keypair.decaf_ed448_keypair_extract_private_key(), [0; 57]);
+    assert_eq!(keypair.decaf_ed448_keypair_extract_public_key(), [0; 57]);
+
+    let mut scalar = Scalar::ZERO.sub(&Scalar::ONE);
+    scalar.zeroize();
+    assert_eq!(scalar.encode(), [0; 56]);
+
+    let mut element = FieldElement::ZERO.sub(&FieldElement::ONE);
+    element.zeroize();
+    assert_eq!(element.serialize(), [0; 56]);
+
+    let mut point = Point::BASE;
+    point.zeroize();
+    for coordinate in [point.x, point.y, point.z, point.t] {
+        assert_eq!(coordinate.serialize(), [0; 56]);
+    }
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(32))]
 

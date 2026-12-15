@@ -299,5 +299,12 @@ impl ConditionallySelectable for FieldElement {
     }
 }
 
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for FieldElement {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 #[cfg(test)]
 mod tests;

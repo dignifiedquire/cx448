@@ -43,10 +43,38 @@ const DOM_S: &[u8] = b"SigEd448";
 pub(crate) struct Error;
 
 /// A private key and its public key.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub(crate) struct Keypair {
     privkey: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: [u8; DECAF_EDDSA_448_PUBLIC_BYTES],
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for Keypair {
+    fn zeroize(&mut self) {
+        self.privkey.zeroize();
+        self.pubkey.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl Drop for Keypair {
+    fn drop(&mut self) {
+        zeroize::Zeroize::zeroize(self);
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::ZeroizeOnDrop for Keypair {}
+
+/// Clears a buffer that held key material.
+#[cfg_attr(
+    not(feature = "zeroize"),
+    allow(unused_variables, clippy::needless_pass_by_ref_mut)
+)]
+fn decaf_bzero(buffer: &mut [u8]) {
+    #[cfg(feature = "zeroize")]
+    zeroize::Zeroize::zeroize(buffer);
 }
 
 fn clamp(secret_scalar_ser: &mut [u8; DECAF_EDDSA_448_PRIVATE_BYTES]) {
@@ -110,6 +138,7 @@ pub(crate) fn decaf_ed448_derive_public_key(
     clamp(&mut secret_scalar_ser);
 
     let mut secret_scalar = Scalar::decode_long(&secret_scalar_ser);
+    decaf_bzero(&mut secret_scalar_ser);
 
     // Since we are going to mul_by_cofactor during encoding, divide by it here.
     let mut c = 1;
@@ -131,21 +160,27 @@ fn decaf_ed448_sign_internal(
     context: &[u8],
 ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], Error> {
     // Schedule the secret key
-    let expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(privkey);
+    let mut expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(privkey);
     let (secret_scalar_ser, seed) = expanded.split_at(DECAF_EDDSA_448_PRIVATE_BYTES);
     let mut clamped = [0; DECAF_EDDSA_448_PRIVATE_BYTES];
     clamped.copy_from_slice(secret_scalar_ser);
     clamp(&mut clamped);
     let secret_scalar = Scalar::decode_long(&clamped);
+    decaf_bzero(&mut clamped);
 
     // Hash to create the nonce
-    let mut hash = hash_init_with_dom(prehashed, 0, context)?;
-    hash.update(seed);
-    hash.update(message);
+    let hash = hash_init_with_dom(prehashed, 0, context).map(|mut hash| {
+        hash.update(seed);
+        hash.update(message);
+        hash
+    });
+    decaf_bzero(&mut expanded);
+    let hash = hash?;
 
     // Decode the nonce
-    let nonce: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
+    let mut nonce: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
     let nonce_scalar = Scalar::decode_long(&nonce);
+    decaf_bzero(&mut nonce);
 
     // Scalarmul to create the nonce-point
     let mut nonce_scalar_2 = nonce_scalar.halve();

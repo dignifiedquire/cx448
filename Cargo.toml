@@ -15,6 +15,12 @@ rust-version = "1.87"
 shake = { version = "0.1", default-features = false }
 subtle = { version = "2.6", default-features = false }
 
+# optional dependencies
+zeroize = { version = "1.8", optional = true, default-features = false }
+
+[features]
+zeroize = ["dep:zeroize"]
+
 [dev-dependencies]
 fiat-crypto = { version = "0.3", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
