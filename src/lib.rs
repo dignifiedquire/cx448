@@ -25,11 +25,13 @@ macro_rules! hazmat_mod {
 hazmat_mod!(eddsa, elligator, field, point, scalar);
 
 mod decaf;
+mod edwards;
 mod scalars;
 mod sign;
 pub mod x448;
 
 pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
+pub use edwards::{AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint};
 pub use scalars::{
     DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
 };
