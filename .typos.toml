@@ -1,0 +1,6 @@
+[files]
+extend-exclude = ["research/refs/", "research/papers/"]
+
+[default.extend-words]
+# The signed carry of libdecaf.
+scarry = "scarry"

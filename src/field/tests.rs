@@ -4,7 +4,7 @@ use fiat_crypto::p448_solinas_64::{
     fiat_p448_sub, fiat_p448_tight_field_element, fiat_p448_to_bytes,
 };
 use proptest::prelude::*;
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use subtle::Choice;
 
 use super::{FieldElement, limb56::Limbs};
 
@@ -119,78 +119,99 @@ proptest! {
     #[test]
     fn bytes_round_trip_to_the_canonical_representative(bytes in bytes()) {
         prop_assert_eq!(
-            FieldElement::from_bytes(&bytes).to_bytes(),
+            FieldElement::deserialize(&bytes, 0).0.serialize(),
             Reference::from_bytes(&bytes).to_bytes()
         );
     }
 
     #[test]
-    fn to_bytes_reduces_loose_limbs(a in limbs(60)) {
-        prop_assert_eq!(FieldElement(a).to_bytes(), Reference::from_limbs(&a).to_bytes());
+    fn deserialize_reports_canonical_bytes(bytes in bytes()) {
+        let (_, is_canonical) = FieldElement::deserialize(&bytes, 0);
+        prop_assert_eq!(
+            bool::from(is_canonical),
+            Reference::from_bytes(&bytes).to_bytes() == bytes
+        );
+    }
+
+    #[test]
+    fn serialize_reduces_loose_limbs(a in limbs(60)) {
+        prop_assert_eq!(FieldElement(a).serialize(), Reference::from_limbs(&a).to_bytes());
     }
 
     #[test]
     fn mul_matches_the_reference(a in limbs(60), b in limbs(60)) {
         let expected = Reference::from_limbs(&a).mul(Reference::from_limbs(&b));
-        let product = &FieldElement(a) * &FieldElement(b);
+        let product = FieldElement(a).mul(&FieldElement(b));
         prop_assert!(product.0.iter().all(|limb| limb >> 57 == 0));
-        prop_assert_eq!(product.to_bytes(), expected.to_bytes());
+        prop_assert_eq!(product.serialize(), expected.to_bytes());
     }
 
     #[test]
-    fn square_matches_the_reference(a in limbs(60)) {
+    fn sqr_matches_the_reference(a in limbs(60)) {
         let expected = Reference::from_limbs(&a).square();
-        let square = FieldElement(a).square();
+        let square = FieldElement(a).sqr();
         prop_assert!(square.0.iter().all(|limb| limb >> 57 == 0));
-        prop_assert_eq!(square.to_bytes(), expected.to_bytes());
+        prop_assert_eq!(square.serialize(), expected.to_bytes());
     }
 
     #[test]
-    fn mul_small_matches_the_reference(a in limbs(60), b in any::<u32>()) {
+    fn mulw_unsigned_matches_the_reference(a in limbs(60), b in any::<u32>()) {
         let mut factor = [0; 56];
         factor[..4].copy_from_slice(&b.to_le_bytes());
         let expected = Reference::from_limbs(&a).mul(Reference::from_bytes(&factor));
-        let product = FieldElement(a).mul_small(b);
+        let product = FieldElement(a).mulw_unsigned(b);
         prop_assert!(product.0.iter().all(|limb| limb >> 57 == 0));
-        prop_assert_eq!(product.to_bytes(), expected.to_bytes());
+        prop_assert_eq!(product.serialize(), expected.to_bytes());
     }
 
     #[test]
     fn add_matches_the_reference(a in limbs(59), b in limbs(59)) {
         let expected = Reference::from_limbs(&a).add(Reference::from_limbs(&b));
-        prop_assert_eq!((&FieldElement(a) + &FieldElement(b)).to_bytes(), expected.to_bytes());
+        let (a, b) = (FieldElement(a), FieldElement(b));
+        prop_assert_eq!(a.add(&b).serialize(), expected.to_bytes());
+        prop_assert_eq!(a.add_nr(&b).serialize(), expected.to_bytes());
     }
 
     #[test]
-    fn sub_matches_the_reference(a in limbs(63), b in limbs(57)) {
+    fn sub_matches_the_reference(a in limbs(59), b in limbs(56), amt in 2u32..4) {
         let expected = Reference::from_limbs(&a).sub(Reference::from_limbs(&b));
-        let difference = &FieldElement(a) - &FieldElement(b);
-        prop_assert!(difference.0.iter().all(|limb| limb >> 57 == 0));
-        prop_assert_eq!(difference.to_bytes(), expected.to_bytes());
+        let (a, b) = (FieldElement(a), FieldElement(b));
+        prop_assert_eq!(a.sub(&b).serialize(), expected.to_bytes());
+        prop_assert_eq!(a.sub_nr(&b).serialize(), expected.to_bytes());
+        prop_assert_eq!(a.subx_nr(&b, amt).serialize(), expected.to_bytes());
     }
 
     #[test]
-    fn neg_matches_the_reference(a in limbs(57)) {
-        let expected = Reference::from_limbs(&a).neg();
-        prop_assert_eq!((-&FieldElement(a)).to_bytes(), expected.to_bytes());
+    fn negations_match_the_reference(a in limbs(56)) {
+        let expected = Reference::from_limbs(&a).neg().to_bytes();
+        let a = FieldElement(a);
+        prop_assert_eq!(FieldElement::ZERO.sub(&a).serialize(), expected);
+        prop_assert_eq!(a.mul_qnr().serialize(), expected);
+        prop_assert_eq!(a.div_qnr().serialize(), expected);
     }
 
     #[test]
-    fn equality_ignores_the_representation(a in limbs(57)) {
-        let canonical = FieldElement::from_bytes(&FieldElement(a).to_bytes());
-        prop_assert!(bool::from(FieldElement(a).ct_eq(&canonical)));
-        let other = &canonical + &FieldElement::ONE;
-        prop_assert!(!bool::from(FieldElement(a).ct_eq(&other)));
+    fn eq_ignores_the_representation(a in limbs(56)) {
+        let (canonical, _) = FieldElement::deserialize(&FieldElement(a).serialize(), 0);
+        prop_assert!(bool::from(FieldElement(a).eq(&canonical)));
+        let other = canonical.add(&FieldElement::ONE);
+        prop_assert!(!bool::from(FieldElement(a).eq(&other)));
     }
 
     #[test]
-    fn select_takes_the_second_operand_when_set(a in limbs(57), b in limbs(57), bit in any::<bool>()) {
-        let selected = FieldElement::conditional_select(
-            &FieldElement(a),
-            &FieldElement(b),
-            Choice::from(u8::from(bit)),
-        );
+    fn cond_sel_takes_the_second_operand_when_set(a in limbs(56), b in limbs(56), bit in any::<bool>()) {
+        let choice = Choice::from(u8::from(bit));
+        let selected = FieldElement::cond_sel(&FieldElement(a), &FieldElement(b), choice);
         prop_assert_eq!(selected.0, if bit { b } else { a });
+    }
+
+    #[test]
+    fn sqrn_repeats_the_squaring(a in limbs(56), n in 1u32..9) {
+        let mut expected = FieldElement(a);
+        for _ in 0..n {
+            expected = expected.sqr();
+        }
+        prop_assert_eq!(FieldElement(a).sqrn(n).serialize(), expected.serialize());
     }
 }
 
@@ -199,49 +220,95 @@ proptest! {
 
     #[test]
     fn invert_gives_the_multiplicative_inverse(bytes in bytes()) {
-        let a = FieldElement::from_bytes(&bytes);
-        let product = &a * &a.invert();
-        let expected = if bool::from(a.is_zero()) {
-            FieldElement::ZERO
-        } else {
-            FieldElement::ONE
-        };
-        prop_assert_eq!(product.to_bytes(), expected.to_bytes());
+        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        let is_zero = bool::from(a.eq(&FieldElement::ZERO));
+        let expected = if is_zero { FieldElement::ZERO } else { FieldElement::ONE };
+        prop_assert_eq!(a.mul(&a.invert()).serialize(), expected.serialize());
     }
 
     #[test]
-    fn inverse_square_root_inverts_the_root_of_a_square(bytes in bytes()) {
-        let a = FieldElement::from_bytes(&bytes);
-        let square = a.square();
-        let root = square.inverse_square_root();
-        let expected = if bool::from(a.is_zero()) {
-            FieldElement::ZERO
-        } else {
-            FieldElement::ONE
-        };
-        prop_assert_eq!((&root.square() * &square).to_bytes(), expected.to_bytes());
+    fn isr_inverts_the_root_of_a_square(bytes in bytes()) {
+        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        let is_zero = bool::from(a.eq(&FieldElement::ZERO));
+        let square = a.sqr();
+        let (root, is_square) = square.isr();
+        let expected = if is_zero { FieldElement::ZERO } else { FieldElement::ONE };
+        prop_assert_eq!(bool::from(is_square), !is_zero);
+        prop_assert_eq!(root.sqr().mul(&square).serialize(), expected.serialize());
+    }
+
+    #[test]
+    fn isr_reports_a_non_square(bytes in bytes()) {
+        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        prop_assume!(!bool::from(a.eq(&FieldElement::ZERO)));
+        let non_square = a.sqr().mul_qnr();
+        let (root, is_square) = non_square.isr();
+        prop_assert!(!bool::from(is_square));
+        prop_assert_eq!(
+            root.sqr().mul(&non_square).serialize(),
+            FieldElement::ZERO.sub(&FieldElement::ONE).serialize()
+        );
+    }
+
+    #[test]
+    fn mulw_follows_the_sign(a in limbs(56), w in any::<i32>()) {
+        let positive = FieldElement(a).mulw_unsigned(w.unsigned_abs());
+        let expected = if w > 0 { positive } else { FieldElement::ZERO.sub(&positive) };
+        prop_assert_eq!(FieldElement(a).mulw(w).serialize(), expected.serialize());
+    }
+
+    #[test]
+    fn cond_neg_and_cond_swap_follow_the_choice(a in limbs(56), b in limbs(56), bit in any::<bool>()) {
+        let choice = Choice::from(u8::from(bit));
+        let negated = FieldElement(a).cond_neg(choice);
+        let expected = if bit { FieldElement::ZERO.sub(&FieldElement(a)) } else { FieldElement(a) };
+        prop_assert_eq!(negated.serialize(), expected.serialize());
+        let (mut x, mut y) = (FieldElement(a), FieldElement(b));
+        FieldElement::cond_swap(&mut x, &mut y, choice);
+        prop_assert_eq!((x.0, y.0), if bit { (b, a) } else { (a, b) });
     }
 }
 
 #[test]
-fn values_at_and_above_the_modulus_reduce() {
-    let mut one_more = MODULUS;
-    one_more[0] = 0;
-    one_more[1..28].fill(0);
-    one_more[28] = 0xff;
-    assert_eq!(FieldElement::from_bytes(&MODULUS).to_bytes(), [0; 56]);
-    assert_eq!(
-        FieldElement::from_bytes(&one_more).to_bytes(),
-        FieldElement::ONE.to_bytes()
-    );
-    let mut expected = [0; 56];
-    expected[28] = 1;
-    assert_eq!(FieldElement::from_bytes(&[0xff; 56]).to_bytes(), expected);
+fn deserialize_accepts_only_values_below_the_modulus() {
+    let mut below = MODULUS;
+    below[0] = 0xfe;
+    let (zero, is_canonical) = FieldElement::deserialize(&MODULUS, 0);
+    assert!(!bool::from(is_canonical));
+    assert_eq!(zero.serialize(), [0; 56]);
+    assert!(bool::from(FieldElement::deserialize(&below, 0).1));
+    assert!(!bool::from(FieldElement::deserialize(&[0xff; 56], 0).1));
+    assert!(bool::from(FieldElement::deserialize(&[0; 56], 0).1));
 }
 
 #[test]
-fn is_odd_reads_the_canonical_representative() {
-    assert!(!bool::from(FieldElement::from_bytes(&MODULUS).is_odd()));
-    assert!(bool::from(FieldElement::ONE.is_odd()));
-    assert!(!bool::from((-&FieldElement::ONE).is_odd()));
+fn deserialize_clears_the_masked_high_bits() {
+    let mut bytes = [0; 56];
+    bytes[55] = 0x80;
+    let (with_bit, _) = FieldElement::deserialize(&bytes, 0);
+    let (without_bit, is_canonical) = FieldElement::deserialize(&bytes, 0x80);
+    assert_eq!(with_bit.serialize(), bytes);
+    assert_eq!(without_bit.serialize(), [0; 56]);
+    assert!(bool::from(is_canonical));
+}
+
+#[test]
+fn values_above_the_modulus_reduce() {
+    let mut expected = [0; 56];
+    expected[28] = 1;
+    assert_eq!(
+        FieldElement::deserialize(&[0xff; 56], 0).0.serialize(),
+        expected
+    );
+}
+
+#[test]
+fn lobit_reads_the_canonical_representative() {
+    assert!(!bool::from(
+        FieldElement::deserialize(&MODULUS, 0).0.lobit()
+    ));
+    assert!(bool::from(FieldElement::ONE.lobit()));
+    assert!(!bool::from(
+        FieldElement::ZERO.sub(&FieldElement::ONE).lobit()
+    ));
 }

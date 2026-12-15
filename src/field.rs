@@ -1,17 +1,21 @@
 //! The field of integers modulo `p = 2^448 - 2^224 - 1`.
+//!
+//! The functions follow `field.h`, `f_generic.tmpl.c` and `p448/f_arithmetic.c` of libdecaf
+//! (Copyright (c) 2014 Cryptography Research, Inc., MIT License), and keep their names.
 
 mod limb56;
 
-use core::ops::{Add, Mul, Neg, Sub};
-
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
-use limb56::Limbs;
+use limb56::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
+
+/// The bytes of a serialized element.
+pub(crate) const SER_BYTES: usize = 56;
+
+/// The low bits of a limb.
+const LIMB_MASK: Word = (1 << LIMB_BITS) - 1;
 
 /// An element of the field of integers modulo `p = 2^448 - 2^224 - 1`.
-///
-/// An addition takes the results of other operations and returns limbs below `2^58`. Every
-/// other operation takes limbs below `2^60`, or `2^57` to subtract, and returns them below `2^57`.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct FieldElement(Limbs);
 
@@ -22,115 +26,256 @@ impl FieldElement {
     /// The multiplicative identity.
     pub(crate) const ONE: Self = Self(limb56::ONE);
 
-    /// Returns the element with the given little-endian bytes, reduced modulo `p`.
-    pub(crate) fn from_bytes(bytes: &[u8; 56]) -> Self {
-        Self(limb56::from_bytes(bytes))
-    }
+    /// Returns the canonical representative.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "the carries fit a limb, and the masks keep the low bits"
+    )]
+    pub(crate) fn strong_reduce(&self) -> Self {
+        // The total is less than 2p after this.
+        let mut a = limb56::weak_reduce(&self.0);
 
-    /// Returns the little-endian bytes of the canonical representative.
-    pub(crate) fn to_bytes(self) -> [u8; 56] {
-        limb56::to_bytes(&self.0)
-    }
-
-    /// Returns `self * self`.
-    pub(crate) fn square(&self) -> Self {
-        Self(limb56::square(&self.0))
-    }
-
-    /// Returns `self^(2^n)`, for `n` of at least one.
-    pub(crate) fn square_n(&self, n: u32) -> Self {
-        let mut out = self.square();
-        for _ in 1..n {
-            out = out.square();
+        // Compute the total minus p. The carry is -1 if the total was below p.
+        let mut scarry: SignedDoubleWord = 0;
+        for (limb, modulus) in a.iter_mut().zip(MODULUS) {
+            scarry = scarry + SignedDoubleWord::from(*limb) - SignedDoubleWord::from(modulus);
+            *limb = (scarry as Word) & LIMB_MASK;
+            scarry >>= LIMB_BITS;
         }
-        out
+        debug_assert!(scarry == 0 || scarry == -1);
+
+        // Add p back in that case.
+        let scarry_0 = scarry as Word;
+        let mut carry: DoubleWord = 0;
+        for (limb, modulus) in a.iter_mut().zip(MODULUS) {
+            carry = carry + DoubleWord::from(*limb) + DoubleWord::from(scarry_0 & modulus);
+            *limb = (carry as Word) & LIMB_MASK;
+            carry >>= LIMB_BITS;
+        }
+        debug_assert!((carry as Word).wrapping_add(scarry_0) == 0);
+        Self(a)
+    }
+
+    /// Returns `self + b`.
+    pub(crate) fn add(&self, b: &Self) -> Self {
+        Self(limb56::weak_reduce(&limb56::add_raw(&self.0, &b.0)))
+    }
+
+    /// Returns `self - b`.
+    pub(crate) fn sub(&self, b: &Self) -> Self {
+        let c = limb56::bias(&limb56::sub_raw(&self.0, &b.0), 2);
+        Self(limb56::weak_reduce(&c))
+    }
+
+    /// Returns `self + b` without reducing.
+    pub(crate) fn add_nr(&self, b: &Self) -> Self {
+        Self(limb56::add_raw(&self.0, &b.0))
+    }
+
+    /// Returns `self - b`, biased by `2p` without reducing.
+    pub(crate) fn sub_nr(&self, b: &Self) -> Self {
+        self.subx_nr(b, 2)
+    }
+
+    /// Returns `self - b`, biased by `amt * p` without reducing.
+    pub(crate) fn subx_nr(&self, b: &Self, amt: u32) -> Self {
+        let c = limb56::bias(&limb56::sub_raw(&self.0, &b.0), amt);
+        if limb56::HEADROOM < amt + 1 {
+            Self(limb56::weak_reduce(&c))
+        } else {
+            Self(c)
+        }
     }
 
     /// Returns `self * b`.
-    pub(crate) fn mul_small(&self, b: u32) -> Self {
-        Self(limb56::mul_small(&self.0, b))
+    pub(crate) fn mul(&self, b: &Self) -> Self {
+        Self(limb56::mul(&self.0, &b.0))
     }
 
-    /// Returns `self^((p - 3) / 4)`, the inverse square root of a nonzero square up to sign.
-    pub(crate) fn inverse_square_root(&self) -> Self {
-        // The chain of `gf_isr` in libdecaf: 445 squarings and 12 multiplications.
+    /// Returns `self * self`.
+    pub(crate) fn sqr(&self) -> Self {
+        Self(limb56::sqr(&self.0))
+    }
+
+    /// Returns `self^(2^n)`, for `n` of at least one.
+    pub(crate) fn sqrn(&self, n: u32) -> Self {
+        debug_assert!(n > 0);
+        let mut y = self.sqr();
+        for _ in 1..n {
+            y = y.sqr();
+        }
+        y
+    }
+
+    /// Returns `self * w`.
+    pub(crate) fn mulw_unsigned(&self, w: u32) -> Self {
+        Self(limb56::mulw_unsigned(&self.0, w))
+    }
+
+    /// Returns `self * w`. The time depends on the sign of `w`.
+    pub(crate) fn mulw(&self, w: i32) -> Self {
+        let c = self.mulw_unsigned(w.unsigned_abs());
+        if w > 0 { c } else { Self::ZERO.sub(&c) }
+    }
+
+    /// Returns `a` with `a^2 * self = 1`, and whether such an `a` exists.
+    ///
+    /// For a non-square `self`, `a^2 * self = -1`. For zero, `a` is zero.
+    pub(crate) fn isr(&self) -> (Self, Choice) {
         let x = self;
-        let x2 = &x.square() * x; // 2^2 - 1
-        let x3 = &x2.square() * x; // 2^3 - 1
-        let x6 = &x3.square_n(3) * &x3; // 2^6 - 1
-        let x9 = &x6.square_n(3) * &x3; // 2^9 - 1
-        let x18 = &x9.square_n(9) * &x9; // 2^18 - 1
-        let x19 = &x18.square() * x; // 2^19 - 1
-        let x37 = &x19.square_n(18) * &x18; // 2^37 - 1
-        let x74 = &x37.square_n(37) * &x37; // 2^74 - 1
-        let x111 = &x74.square_n(37) * &x37; // 2^111 - 1
-        let x222 = &x111.square_n(111) * &x111; // 2^222 - 1
-        let x223 = &x222.square() * x; // 2^223 - 1
-        &x223.square_n(223) * &x222 // 2^446 - 2^222 - 1
+        let l1 = x.sqr();
+        let l2 = x.mul(&l1);
+        let l1 = l2.sqr();
+        let l2 = x.mul(&l1);
+        let l1 = l2.sqrn(3);
+        let l0 = l2.mul(&l1);
+        let l1 = l0.sqrn(3);
+        let l0 = l2.mul(&l1);
+        let l2 = l0.sqrn(9);
+        let l1 = l0.mul(&l2);
+        let l0 = l1.sqr();
+        let l2 = x.mul(&l0);
+        let l0 = l2.sqrn(18);
+        let l2 = l1.mul(&l0);
+        let l0 = l2.sqrn(37);
+        let l1 = l2.mul(&l0);
+        let l0 = l1.sqrn(37);
+        let l1 = l2.mul(&l0);
+        let l0 = l1.sqrn(111);
+        let l2 = l1.mul(&l0);
+        let l0 = l2.sqr();
+        let l1 = x.mul(&l0);
+        let l0 = l1.sqrn(223);
+        let l1 = l2.mul(&l0);
+        let l2 = l1.sqr();
+        let l0 = l2.mul(x);
+        (l1, l0.eq(&Self::ONE))
     }
 
     /// Returns `1 / self`, or zero for zero.
     pub(crate) fn invert(&self) -> Self {
-        // With s = self^2, s^((p - 3) / 4) is self^((p - 3) / 2), and its square times self
-        // is self^(p - 2).
-        let r = self.square().inverse_square_root();
-        &r.square() * self
+        let t1 = self.sqr();
+        // +-1/sqrt(x^2) = +-1/x
+        let (t2, _) = t1.isr();
+        let t1 = t2.sqr();
+        t1.mul(self)
     }
 
-    /// Returns whether `self` is zero.
-    pub(crate) fn is_zero(&self) -> Choice {
-        self.ct_eq(&Self::ZERO)
+    /// Returns whether `self` equals `b`.
+    pub(crate) fn eq(&self, b: &Self) -> Choice {
+        let c = self.sub(b).strong_reduce();
+        let ret = c.0.iter().fold(0, |ret, limb| ret | limb);
+        ret.ct_eq(&0)
     }
 
-    /// Returns whether the canonical representative is odd.
-    pub(crate) fn is_odd(&self) -> Choice {
-        Choice::from(self.to_bytes()[0] & 1)
+    /// Returns the low bit of the canonical representative.
+    #[allow(clippy::cast_possible_truncation, reason = "the value is a single bit")]
+    pub(crate) fn lobit(&self) -> Choice {
+        let y = self.strong_reduce();
+        let [low, ..] = y.0;
+        Choice::from((low & 1) as u8)
     }
-}
 
-impl Add<&FieldElement> for &FieldElement {
-    type Output = FieldElement;
-
-    fn add(self, rhs: &FieldElement) -> FieldElement {
-        FieldElement(limb56::add(&self.0, &rhs.0))
+    /// Returns `self * QNR`, the negation, since `p = 7 mod 8`.
+    pub(crate) fn mul_qnr(&self) -> Self {
+        Self::ZERO.sub(self)
     }
-}
 
-impl Sub<&FieldElement> for &FieldElement {
-    type Output = FieldElement;
-
-    fn sub(self, rhs: &FieldElement) -> FieldElement {
-        FieldElement(limb56::sub(&self.0, &rhs.0))
+    /// Returns `self / QNR`, the negation, since `p = 7 mod 8`.
+    pub(crate) fn div_qnr(&self) -> Self {
+        Self::ZERO.sub(self)
     }
-}
 
-impl Neg for &FieldElement {
-    type Output = FieldElement;
-
-    fn neg(self) -> FieldElement {
-        FieldElement(limb56::sub(&limb56::ZERO, &self.0))
+    /// Returns `z` if `is_z` is set, and `y` otherwise.
+    pub(crate) fn cond_sel(y: &Self, z: &Self, is_z: Choice) -> Self {
+        Self::conditional_select(y, z, is_z)
     }
-}
 
-impl Mul<&FieldElement> for &FieldElement {
-    type Output = FieldElement;
+    /// Returns `-self` if `neg` is set, and `self` otherwise.
+    pub(crate) fn cond_neg(&self, neg: Choice) -> Self {
+        let y = Self::ZERO.sub(self);
+        Self::cond_sel(self, &y, neg)
+    }
 
-    fn mul(self, rhs: &FieldElement) -> FieldElement {
-        FieldElement(limb56::mul(&self.0, &rhs.0))
+    /// Exchanges `x` and `y` if `swap` is set.
+    pub(crate) fn cond_swap(x: &mut Self, y: &mut Self, swap: Choice) {
+        Self::conditional_swap(x, y, swap);
+    }
+
+    /// Returns the little-endian bytes of the canonical representative.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "each step writes the low byte of the buffer"
+    )]
+    pub(crate) fn serialize(&self) -> [u8; SER_BYTES] {
+        let red = self.strong_reduce();
+        let mut serial = [0; SER_BYTES];
+        let mut limbs = red.0.iter();
+        let mut fill = 0;
+        let mut buffer: DoubleWord = 0;
+        for byte in &mut serial {
+            if fill < 8 {
+                if let Some(limb) = limbs.next() {
+                    buffer |= DoubleWord::from(*limb) << fill;
+                    fill += LIMB_BITS;
+                }
+            }
+            *byte = buffer as u8;
+            fill -= 8;
+            buffer >>= 8;
+        }
+        serial
+    }
+
+    /// Returns the element with the given little-endian bytes, and whether they are below `p`.
+    ///
+    /// The bits of `hi_nmask` are cleared from the last byte first.
+    #[allow(
+        clippy::cast_possible_truncation,
+        clippy::cast_possible_wrap,
+        clippy::cast_sign_loss,
+        reason = "the masks keep the low bits, and the carry is 0 or -1"
+    )]
+    pub(crate) fn deserialize(serial: &[u8; SER_BYTES], hi_nmask: u8) -> (Self, Choice) {
+        let mut x = limb56::ZERO;
+        let mut bytes = serial.iter().enumerate();
+        let mut fill = 0;
+        let mut buffer: DoubleWord = 0;
+        let mut scarry: SignedDoubleWord = 0;
+        let last = x.len() - 1;
+        for (i, (limb, modulus)) in x.iter_mut().zip(MODULUS).enumerate() {
+            while fill < LIMB_BITS {
+                let Some((j, sj)) = bytes.next() else { break };
+                let sj = if j == SER_BYTES - 1 {
+                    sj & !hi_nmask
+                } else {
+                    *sj
+                };
+                buffer |= DoubleWord::from(sj) << fill;
+                fill += 8;
+            }
+            *limb = if i < last {
+                (buffer as Word) & LIMB_MASK
+            } else {
+                buffer as Word
+            };
+            fill -= LIMB_BITS;
+            buffer >>= LIMB_BITS;
+            scarry = (scarry + SignedDoubleWord::from(*limb) - SignedDoubleWord::from(modulus))
+                >> Word::BITS;
+        }
+        let succ = (buffer as Word).ct_eq(&0) & !(scarry as Word).ct_eq(&0);
+        (Self(x), succ)
     }
 }
 
 impl ConditionallySelectable for FieldElement {
     fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
         Self(core::array::from_fn(|i| {
-            u64::conditional_select(&a.0[i], &b.0[i], choice)
+            Word::conditional_select(&a.0[i], &b.0[i], choice)
         }))
-    }
-}
-
-impl ConstantTimeEq for FieldElement {
-    fn ct_eq(&self, other: &Self) -> Choice {
-        self.to_bytes().ct_eq(&other.to_bytes())
     }
 }
 

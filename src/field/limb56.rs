@@ -7,31 +7,31 @@
 const MASK: u64 = (1 << 56) - 1;
 
 /// The limbs of `p`.
-const MODULUS: [u64; 8] = [MASK, MASK, MASK, MASK, MASK - 1, MASK, MASK, MASK];
-
-/// The limbs of `4p`, each at least `2^58 - 8`.
-const BIAS: [u64; 8] = [
-    4 * MASK,
-    4 * MASK,
-    4 * MASK,
-    4 * MASK,
-    4 * MASK - 4,
-    4 * MASK,
-    4 * MASK,
-    4 * MASK,
-];
+pub(super) const MODULUS: Limbs = [MASK, MASK, MASK, MASK, MASK - 1, MASK, MASK, MASK];
 
 /// Limbs of 56 bits in little-endian order, with the value `sum(limb[i] * 2^(56 * i))`.
-///
-/// A limb may exceed 56 bits. [`mul`], [`square`] and [`mul_small`] take limbs below `2^60`
-/// and return limbs below `2^57`.
-pub(super) type Limbs = [u64; 8];
+pub(super) type Limbs = [Word; 8];
+
+/// A limb.
+pub(super) type Word = u64;
+
+/// Twice the width of a limb.
+pub(super) type DoubleWord = u128;
+
+/// Twice the width of a limb, signed.
+pub(super) type SignedDoubleWord = i128;
+
+/// The bits of a limb.
+pub(super) const LIMB_BITS: u32 = 56;
 
 /// The limbs of the additive identity.
 pub(super) const ZERO: Limbs = [0; 8];
 
 /// The limbs of the multiplicative identity.
 pub(super) const ONE: Limbs = [1, 0, 0, 0, 0, 0, 0, 0];
+
+/// Unreduced additions an operand of [`mul`] tolerates. Every addition here reduces.
+pub(super) const HEADROOM: u32 = 9999;
 
 /// Returns whether every limb is below `2^bits`.
 fn is_below(a: &Limbs, bits: u32) -> bool {
@@ -58,20 +58,29 @@ fn word(x: u128) -> u64 {
     x as u64
 }
 
-/// Returns `a + b` without carrying.
+/// Returns `a + b`, weakly reduced.
 #[inline]
-pub(super) fn add(a: &Limbs, b: &Limbs) -> Limbs {
-    core::array::from_fn(|i| a[i] + b[i])
+pub(super) fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
+    weak_reduce(&core::array::from_fn(|i| a[i] + b[i]))
 }
 
-/// Returns `a - b` with limbs below `2^57`, for limbs of `a` below `2^63` and of `b` below `2^58 - 8`.
+/// Returns `a - b`, weakly reduced, for weakly reduced `b`.
 #[inline]
-pub(super) fn sub(a: &Limbs, b: &Limbs) -> Limbs {
-    debug_assert!(is_below(a, 63) && b.iter().zip(BIAS).all(|(b, bias)| *b <= bias));
-    weak_reduce(&core::array::from_fn(|i| a[i] + BIAS[i] - b[i]))
+pub(super) fn sub_raw(a: &Limbs, b: &Limbs) -> Limbs {
+    let co1 = MASK * 2;
+    let co2 = co1 - 2;
+    weak_reduce(&core::array::from_fn(|i| {
+        a[i] + (if i == 4 { co2 } else { co1 }) - b[i]
+    }))
 }
 
-/// Returns `a` with limbs below `2^56 + 2^8`.
+/// Returns `a`. The subtraction of this backend already adds a multiple of `p`.
+#[inline]
+pub(super) fn bias(a: &Limbs, _amount: u32) -> Limbs {
+    *a
+}
+
+/// Returns `a` with every limb below `2^56 + 2^8`.
 #[inline]
 pub(super) fn weak_reduce(a: &Limbs) -> Limbs {
     let [a0, a1, a2, a3, a4, a5, a6, a7] = *a;
@@ -87,35 +96,6 @@ pub(super) fn weak_reduce(a: &Limbs) -> Limbs {
         (a6 & MASK) + (a5 >> 56),
         (a7 & MASK) + (a6 >> 56),
     ]
-}
-
-/// Returns the limbs of the canonical representative, each below `2^56`.
-#[allow(
-    clippy::cast_possible_wrap,
-    clippy::cast_sign_loss,
-    reason = "the limbs are below 2^57, and the borrow is 0 or -1"
-)]
-pub(super) fn strong_reduce(a: &Limbs) -> Limbs {
-    // The value is below 2p after this.
-    let mut a = weak_reduce(a);
-
-    // Subtract p. The borrow is -1 if the value was below p.
-    let mut borrow: i64 = 0;
-    for (limb, modulus) in a.iter_mut().zip(MODULUS) {
-        borrow += *limb as i64 - modulus as i64;
-        *limb = (borrow as u64) & MASK;
-        borrow >>= 56;
-    }
-
-    // Add p back if the subtraction borrowed.
-    let mask = borrow as u64;
-    let mut carry: u64 = 0;
-    for (limb, modulus) in a.iter_mut().zip(MODULUS) {
-        carry += *limb + (mask & modulus);
-        *limb = carry & MASK;
-        carry >>= 56;
-    }
-    a
 }
 
 /// Returns `a * b`.
@@ -166,7 +146,7 @@ pub(super) fn mul(a: &Limbs, b: &Limbs) -> Limbs {
 
 /// Returns `a * a`.
 #[inline]
-pub(super) fn square(a: &Limbs) -> Limbs {
+pub(super) fn sqr(a: &Limbs) -> Limbs {
     debug_assert!(is_below(a, 60));
     let [a0, a1, a2, a3, a4, a5, a6, a7] = *a;
     let (aa0, aa1, aa2, aa3) = (a0 + a4, a1 + a5, a2 + a6, a3 + a7);
@@ -229,7 +209,7 @@ pub(super) fn square(a: &Limbs) -> Limbs {
 
 /// Returns `a * b`.
 #[inline]
-pub(super) fn mul_small(a: &Limbs, b: u32) -> Limbs {
+pub(super) fn mulw_unsigned(a: &Limbs, b: u32) -> Limbs {
     debug_assert!(is_below(a, 60));
     let [a0, a1, a2, a3, a4, a5, a6, a7] = *a;
     let b = u64::from(b);
@@ -263,25 +243,4 @@ pub(super) fn mul_small(a: &Limbs, b: u32) -> Limbs {
         c6,
         c7,
     ]
-}
-
-/// Returns the limbs of 56 little-endian bytes.
-pub(super) fn from_bytes(bytes: &[u8; 56]) -> Limbs {
-    let mut limbs = ZERO;
-    for (limb, chunk) in limbs.iter_mut().zip(bytes.chunks_exact(7)) {
-        let mut word = [0; 8];
-        word[..7].copy_from_slice(chunk);
-        *limb = u64::from_le_bytes(word);
-    }
-    limbs
-}
-
-/// Returns the 56 little-endian bytes of the canonical representative.
-pub(super) fn to_bytes(a: &Limbs) -> [u8; 56] {
-    let limbs = strong_reduce(a);
-    let mut bytes = [0; 56];
-    for (chunk, limb) in bytes.chunks_exact_mut(7).zip(limbs) {
-        chunk.copy_from_slice(&limb.to_le_bytes()[..7]);
-    }
-    bytes
 }
