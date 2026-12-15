@@ -6,23 +6,13 @@ use fiat_crypto::p448_solinas_64::{
 use proptest::prelude::*;
 use subtle::Choice;
 
-use super::FieldElement;
+use super::{FieldElement, arch::LOOSE};
 
 /// Limbs of 56 bits.
 type Limbs = [u64; 8];
 
-/// The bits of a limb of 56 bits that a multiplication accepts.
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-const LOOSE: u32 = 60;
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-const LOOSE: u32 = 57;
-
-/// Returns the limbs of `a` as limbs of 56 bits, each below `2^57`.
 fn limbs56(a: &FieldElement) -> Limbs {
-    #[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-    return a.0;
-    #[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-    return core::array::from_fn(|i| u64::from(a.0[2 * i]) + (u64::from(a.0[2 * i + 1]) << 28));
+    super::arch::limbs56(&a.0)
 }
 
 const MASK: u64 = (1 << 56) - 1;
@@ -322,3 +312,71 @@ fn lobit_reads_the_canonical_representative() {
         FieldElement::ZERO.sub(&FieldElement::ONE).lobit()
     ));
 }
+
+macro_rules! arch_tests {
+    ($arch:ident) => {
+        mod $arch {
+            use proptest::prelude::*;
+
+            use super::{
+                super::$arch::{
+                    LOOSE, Limbs, add_raw, bias, limbs56, literal, mul, mulw_unsigned, sqr,
+                    sub_raw, weak_reduce,
+                },
+                Reference, limbs,
+            };
+
+            fn bytes(a: &Limbs) -> [u8; 56] {
+                Reference::from_limbs(&limbs56(a)).to_bytes()
+            }
+
+            proptest! {
+                #![proptest_config(ProptestConfig::with_cases(2000))]
+
+                #[test]
+                fn mul_matches_the_reference(a in limbs(LOOSE), b in limbs(LOOSE)) {
+                    let expected = Reference::from_limbs(&a).mul(Reference::from_limbs(&b));
+                    let product = mul(&literal(a), &literal(b));
+                    prop_assert!(limbs56(&product).iter().all(|limb| limb >> 57 == 0));
+                    prop_assert_eq!(bytes(&product), expected.to_bytes());
+                }
+
+                #[test]
+                fn sqr_matches_the_reference(a in limbs(LOOSE)) {
+                    let expected = Reference::from_limbs(&a).square();
+                    let square = sqr(&literal(a));
+                    prop_assert!(limbs56(&square).iter().all(|limb| limb >> 57 == 0));
+                    prop_assert_eq!(bytes(&square), expected.to_bytes());
+                }
+
+                #[test]
+                fn mulw_unsigned_matches_the_reference(a in limbs(LOOSE), b in 0u32..1 << 28) {
+                    let mut factor = [0; 56];
+                    factor[..4].copy_from_slice(&b.to_le_bytes());
+                    let expected = Reference::from_limbs(&a).mul(Reference::from_bytes(&factor));
+                    let product = mulw_unsigned(&literal(a), b);
+                    prop_assert!(limbs56(&product).iter().all(|limb| limb >> 57 == 0));
+                    prop_assert_eq!(bytes(&product), expected.to_bytes());
+                }
+
+                #[test]
+                fn add_raw_matches_the_reference(a in limbs(LOOSE - 1), b in limbs(LOOSE - 1)) {
+                    let expected = Reference::from_limbs(&a).add(Reference::from_limbs(&b));
+                    let sum = add_raw(&literal(a), &literal(b));
+                    prop_assert_eq!(bytes(&weak_reduce(&sum)), expected.to_bytes());
+                }
+
+                #[test]
+                fn sub_raw_and_bias_match_the_reference(a in limbs(LOOSE - 1), b in limbs(56)) {
+                    let expected = Reference::from_limbs(&a).sub(Reference::from_limbs(&b));
+                    let difference = bias(&sub_raw(&literal(a), &literal(b)), 2);
+                    prop_assert_eq!(bytes(&weak_reduce(&difference)), expected.to_bytes());
+                }
+            }
+        }
+    };
+}
+
+arch_tests!(arch_32);
+arch_tests!(arch_ref64);
+arch_tests!(arch_x86_64);

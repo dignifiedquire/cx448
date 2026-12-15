@@ -1,7 +1,12 @@
-//! Arithmetic modulo `p = 2^448 - 2^224 - 1` on eight limbs of 56 bits.
+//! Arithmetic modulo `p = 2^448 - 2^224 - 1` on eight limbs of 56 bits, with additions that do
+//! not carry.
 //!
-//! The multiplication and the squaring follow `gf_mul` and `gf_sqr` of libdecaf
-//! (`src/p448/arch_ref64/f_impl.c`, Copyright (c) 2014 Cryptography Research, Inc., MIT License).
+//! The functions follow libdecaf (`src/p448/arch_x86_64/f_impl.c` and `f_impl.h`, Copyright (c)
+//! 2014 Cryptography Research, Inc., MIT License), except for [`mul`]. It takes the order of
+//! the products from `arch_ref64`, which compiles to faster code than the order of
+//! `arch_x86_64`.
+
+use core::array;
 
 /// The low 56 bits of a limb.
 const MASK: u64 = (1 << 56) - 1;
@@ -30,8 +35,8 @@ pub(super) const ZERO: Limbs = [0; 8];
 /// The limbs of the multiplicative identity.
 pub(super) const ONE: Limbs = [1, 0, 0, 0, 0, 0, 0, 0];
 
-/// Unreduced additions an operand of [`mul`] tolerates. Every addition here reduces.
-pub(super) const HEADROOM: u32 = 9999;
+/// Unreduced additions an operand of [`mul`] tolerates.
+pub(super) const HEADROOM: u32 = 60;
 
 /// Returns the limbs of eight limbs of 56 bits.
 pub(super) const fn literal(limbs: [u64; 8]) -> Limbs {
@@ -63,26 +68,24 @@ fn word(x: u128) -> u64 {
     x as u64
 }
 
-/// Returns `a + b`, weakly reduced.
+/// Returns `a + b` without carrying.
 #[inline]
 pub(super) fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
-    weak_reduce(&core::array::from_fn(|i| a[i] + b[i]))
+    array::from_fn(|i| a[i].wrapping_add(b[i]))
 }
 
-/// Returns `a - b`, weakly reduced, for weakly reduced `b`.
+/// Returns `a - b` limb by limb, to be followed by [`bias`].
 #[inline]
 pub(super) fn sub_raw(a: &Limbs, b: &Limbs) -> Limbs {
-    let co1 = MASK * 2;
-    let co2 = co1 - 2;
-    weak_reduce(&core::array::from_fn(|i| {
-        a[i] + (if i == 4 { co2 } else { co1 }) - b[i]
-    }))
+    array::from_fn(|i| a[i].wrapping_sub(b[i]))
 }
 
-/// Returns `a`. The subtraction of this backend already adds a multiple of `p`.
+/// Returns `a + amt * p`.
 #[inline]
-pub(super) fn bias(a: &Limbs, _amount: u32) -> Limbs {
-    *a
+pub(super) fn bias(a: &Limbs, amt: u32) -> Limbs {
+    let co1 = MASK * u64::from(amt);
+    let co2 = co1 - u64::from(amt);
+    array::from_fn(|i| a[i].wrapping_add(if i == 4 { co2 } else { co1 }))
 }
 
 /// Returns `a` with every limb below `2^56 + 2^8`.
@@ -248,4 +251,14 @@ pub(super) fn mulw_unsigned(a: &Limbs, b: u32) -> Limbs {
         c6,
         c7,
     ]
+}
+
+/// The bits of a limb of 56 bits that a multiplication accepts.
+#[cfg(test)]
+pub(super) const LOOSE: u32 = 60;
+
+/// Returns `a` as limbs of 56 bits.
+#[cfg(test)]
+pub(super) fn limbs56(a: &Limbs) -> [u64; 8] {
+    *a
 }

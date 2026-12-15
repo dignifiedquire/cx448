@@ -3,6 +3,8 @@
 //! The functions follow `src/p448/arch_32/f_impl.c` and `f_impl.h` of libdecaf
 //! (Copyright (c) 2014-2016 Cryptography Research, Inc., MIT License).
 
+use core::array;
+
 /// A limb.
 pub(super) type Word = u32;
 
@@ -77,13 +79,13 @@ fn word(x: DoubleWord) -> Word {
 /// Returns `a + b` without carrying.
 #[inline]
 pub(super) fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
-    core::array::from_fn(|i| a[i].wrapping_add(b[i]))
+    array::from_fn(|i| a[i].wrapping_add(b[i]))
 }
 
 /// Returns `a - b` limb by limb, to be followed by [`bias`].
 #[inline]
 pub(super) fn sub_raw(a: &Limbs, b: &Limbs) -> Limbs {
-    core::array::from_fn(|i| a[i].wrapping_sub(b[i]))
+    array::from_fn(|i| a[i].wrapping_sub(b[i]))
 }
 
 /// Returns `a + amt * p`.
@@ -91,7 +93,7 @@ pub(super) fn sub_raw(a: &Limbs, b: &Limbs) -> Limbs {
 pub(super) fn bias(a: &Limbs, amt: u32) -> Limbs {
     let co1 = MASK * amt;
     let co2 = co1 - amt;
-    core::array::from_fn(|i| a[i].wrapping_add(if i == 8 { co2 } else { co1 }))
+    array::from_fn(|i| a[i].wrapping_add(if i == 8 { co2 } else { co1 }))
 }
 
 /// Returns `a` with every limb below `2^28 + 2^4`.
@@ -115,8 +117,8 @@ pub(super) fn mul(a: &Limbs, b: &Limbs) -> Limbs {
 
     let (mut accum0, mut accum1): (DoubleWord, DoubleWord) = (0, 0);
 
-    let aa: [Word; 8] = core::array::from_fn(|i| a[i] + a[i + 8]);
-    let bb: [Word; 8] = core::array::from_fn(|i| b[i] + b[i + 8]);
+    let aa: [Word; 8] = array::from_fn(|i| a[i] + a[i + 8]);
+    let bb: [Word; 8] = array::from_fn(|i| b[i] + b[i + 8]);
 
     // An intermediate value of an accumulator may be negative, so they wrap.
     for j in 0..8 {
@@ -193,4 +195,14 @@ pub(super) fn mulw_unsigned(a: &Limbs, b: u32) -> Limbs {
 pub(super) fn sqr(a: &Limbs) -> Limbs {
     // Performs better with a dedicated square
     mul(a, a)
+}
+
+/// The bits of a limb of 56 bits that a multiplication accepts.
+#[cfg(test)]
+pub(super) const LOOSE: u32 = 57;
+
+/// Returns `a` as limbs of 56 bits.
+#[cfg(test)]
+pub(super) fn limbs56(a: &Limbs) -> [u64; 8] {
+    array::from_fn(|i| u64::from(a[2 * i]) + (u64::from(a[2 * i + 1]) << 28))
 }

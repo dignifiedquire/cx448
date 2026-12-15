@@ -88,7 +88,7 @@ jobs:
   test-32-bit-limbs:
     runs-on: ubuntu-latest
     env:
-      RUSTFLAGS: '-Dwarnings --cfg cx448_bits="32"'
+      RUSTFLAGS: '-Dwarnings --cfg cpubits="32"'
     steps:
       - uses: actions/checkout@v7
         with:
@@ -175,6 +175,8 @@ jobs:
           toolchain: stable
           components: rustfmt
       - run: cargo fmt --all -- --check
+      # rustfmt does not find the modules a macro declares.
+      - run: rustfmt --edition 2024 --check src/field/arch_*.rs
 
   typos:
     runs-on: ubuntu-latest

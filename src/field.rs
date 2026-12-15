@@ -3,18 +3,47 @@
 //! The functions follow `field.h`, `f_generic.tmpl.c` and `p448/f_arithmetic.c` of libdecaf
 //! (Copyright (c) 2014 Cryptography Research, Inc., MIT License), and keep their names.
 
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-mod limb28;
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-mod limb56;
+use core::hint;
+use core::array;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-use limb28 as limbs;
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-use limb56 as limbs;
-use limbs::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
+use arch::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
+
+/// Declares a backend this build does not use, for the tests of its arithmetic.
+macro_rules! other_arch {
+    ($arch:ident) => {
+        #[cfg(test)]
+        #[allow(dead_code, reason = "the tests call only the arithmetic")]
+        mod $arch;
+    };
+}
+
+cpubits::cpubits! {
+    16 | 32 => {
+        mod arch_32;
+        use arch_32 as arch;
+        other_arch!(arch_ref64);
+        other_arch!(arch_x86_64);
+    }
+    64 => {
+        #[cfg(target_arch = "x86_64")]
+        mod arch_x86_64;
+        #[cfg(target_arch = "x86_64")]
+        use arch_x86_64 as arch;
+        #[cfg(target_arch = "x86_64")]
+        other_arch!(arch_ref64);
+
+        #[cfg(not(target_arch = "x86_64"))]
+        mod arch_ref64;
+        #[cfg(not(target_arch = "x86_64"))]
+        use arch_ref64 as arch;
+        #[cfg(not(target_arch = "x86_64"))]
+        other_arch!(arch_x86_64);
+
+        other_arch!(arch_32);
+    }
+}
 
 /// The bytes of a serialized element.
 pub const SER_BYTES: usize = 56;
@@ -38,22 +67,22 @@ pub struct FieldElement(Limbs);
 
 impl FieldElement {
     /// The additive identity.
-    pub const ZERO: Self = Self(limbs::ZERO);
+    pub const ZERO: Self = Self(arch::ZERO);
 
     /// The multiplicative identity.
-    pub const ONE: Self = Self(limbs::ONE);
+    pub const ONE: Self = Self(arch::ONE);
 
     /// Unreduced additions an operand of a multiplication tolerates.
-    pub const HEADROOM: u32 = limbs::HEADROOM;
+    pub const HEADROOM: u32 = arch::HEADROOM;
 
     /// Returns the element with the given limbs of 56 bits, in little-endian order.
     pub const fn literal(limbs: [u64; 8]) -> Self {
-        Self(limbs::literal(limbs))
+        Self(arch::literal(limbs))
     }
 
     /// Returns `self` with the carries of its limbs propagated once.
     pub fn weak_reduce(&self) -> Self {
-        Self(limbs::weak_reduce(&self.0))
+        Self(arch::weak_reduce(&self.0))
     }
 
     /// Returns the canonical representative.
@@ -65,7 +94,7 @@ impl FieldElement {
     )]
     pub fn strong_reduce(&self) -> Self {
         // The total is less than 2p after this.
-        let mut a = limbs::weak_reduce(&self.0);
+        let mut a = arch::weak_reduce(&self.0);
 
         // Compute the total minus p. The carry is -1 if the total was below p.
         let mut scarry: SignedDoubleWord = 0;
@@ -90,18 +119,18 @@ impl FieldElement {
 
     /// Returns `self + b`.
     pub fn add(&self, b: &Self) -> Self {
-        Self(limbs::weak_reduce(&limbs::add_raw(&self.0, &b.0)))
+        Self(arch::weak_reduce(&arch::add_raw(&self.0, &b.0)))
     }
 
     /// Returns `self - b`.
     pub fn sub(&self, b: &Self) -> Self {
-        let c = limbs::bias(&limbs::sub_raw(&self.0, &b.0), 2);
-        Self(limbs::weak_reduce(&c))
+        let c = arch::bias(&arch::sub_raw(&self.0, &b.0), 2);
+        Self(arch::weak_reduce(&c))
     }
 
     /// Returns `self + b` without reducing.
     pub fn add_nr(&self, b: &Self) -> Self {
-        Self(limbs::add_raw(&self.0, &b.0))
+        Self(arch::add_raw(&self.0, &b.0))
     }
 
     /// Returns `self - b`, biased by `2p` without reducing.
@@ -111,9 +140,9 @@ impl FieldElement {
 
     /// Returns `self - b`, biased by `amt * p` without reducing.
     pub fn subx_nr(&self, b: &Self, amt: u32) -> Self {
-        let c = limbs::bias(&limbs::sub_raw(&self.0, &b.0), amt);
-        if limbs::HEADROOM < amt + 1 {
-            Self(limbs::weak_reduce(&c))
+        let c = arch::bias(&arch::sub_raw(&self.0, &b.0), amt);
+        if arch::HEADROOM < amt + 1 {
+            Self(arch::weak_reduce(&c))
         } else {
             Self(c)
         }
@@ -121,12 +150,12 @@ impl FieldElement {
 
     /// Returns `self * b`.
     pub fn mul(&self, b: &Self) -> Self {
-        Self(limbs::mul(&self.0, &b.0))
+        Self(arch::mul(&self.0, &b.0))
     }
 
     /// Returns `self * self`.
     pub fn sqr(&self) -> Self {
-        Self(limbs::sqr(&self.0))
+        Self(arch::sqr(&self.0))
     }
 
     /// Returns `self^(2^n)`, for `n` of at least one.
@@ -141,7 +170,7 @@ impl FieldElement {
 
     /// Returns `self * w`.
     pub fn mulw_unsigned(&self, w: u32) -> Self {
-        Self(limbs::mulw_unsigned(&self.0, w))
+        Self(arch::mulw_unsigned(&self.0, w))
     }
 
     /// Returns `self * W`. `W` is a constant, so that its sign decides the code and not the
@@ -201,7 +230,7 @@ impl FieldElement {
         let ret = c.0.iter().fold(0, |ret, limb| ret | limb);
         // Without the barrier, x86-64 compilers test the limbs with `movmskps`, which BINSEC
         // cannot analyse.
-        core::hint::black_box(ret).ct_eq(&0)
+        hint::black_box(ret).ct_eq(&0)
     }
 
     /// Returns the low bit of the canonical representative.
@@ -283,7 +312,7 @@ impl FieldElement {
         reason = "the masks keep the low bits, and the carry is 0 or -1"
     )]
     fn deserialize_with_flag(serial: &[u8; SER_BYTES]) -> (Self, Choice) {
-        let mut x = limbs::ZERO;
+        let mut x = arch::ZERO;
         let mut bytes = serial.iter();
         let mut fill = 0;
         let mut buffer: DoubleWord = 0;
@@ -318,7 +347,7 @@ impl Default for FieldElement {
 
 impl ConditionallySelectable for FieldElement {
     fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self(core::array::from_fn(|i| {
+        Self(array::from_fn(|i| {
             Word::conditional_select(&a.0[i], &b.0[i], choice)
         }))
     }

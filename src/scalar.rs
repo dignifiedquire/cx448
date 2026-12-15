@@ -14,31 +14,32 @@
     reason = "the word arithmetic keeps the low word of a chain, and the width of a word depends on the target"
 )]
 
+use core::array;
+
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
-/// A limb.
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-pub type Word = u64;
+cpubits::cpubits! {
+    16 | 32 => {
+        /// A limb.
+        pub type Word = u32;
 
-/// Twice the width of a limb.
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-type DoubleWord = u128;
+        /// Twice the width of a limb.
+        type DoubleWord = u64;
 
-/// Twice the width of a limb, signed.
-#[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-type SignedDoubleWord = i128;
+        /// Twice the width of a limb, signed.
+        type SignedDoubleWord = i64;
+    }
+    64 => {
+        /// A limb.
+        pub type Word = u64;
 
-/// A limb.
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-pub type Word = u32;
+        /// Twice the width of a limb.
+        type DoubleWord = u128;
 
-/// Twice the width of a limb.
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-type DoubleWord = u64;
-
-/// Twice the width of a limb, signed.
-#[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-type SignedDoubleWord = i64;
+        /// Twice the width of a limb, signed.
+        type SignedDoubleWord = i128;
+    }
+}
 
 /// The bits of a limb.
 const WBITS: u32 = Word::BITS;
@@ -169,7 +170,7 @@ impl Scalar {
             hi_carry = (chain >> WBITS) as Word;
         }
 
-        let low: [Word; SCALAR_LIMBS] = core::array::from_fn(|i| accum[i]);
+        let low: [Word; SCALAR_LIMBS] = array::from_fn(|i| accum[i]);
         Self::sc_subx(&low, &SC_P, &SC_P, hi_carry)
     }
 
@@ -365,7 +366,7 @@ impl Scalar {
 
     /// Returns `b` if `pick_b` is set, and `a` otherwise.
     pub fn cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
-        Self(core::array::from_fn(|i| {
+        Self(array::from_fn(|i| {
             Word::conditional_select(&a.0[i], &b.0[i], pick_b)
         }))
     }
