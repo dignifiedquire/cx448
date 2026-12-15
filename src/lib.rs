@@ -37,7 +37,13 @@ pub use scalars::{
 };
 
 pub use eddsa::SigningError;
+#[cfg(feature = "pkcs8")]
+pub use pkcs8;
 pub use shake;
+#[cfg(feature = "pkcs8")]
+pub use sign::pkcs8::{ED448_ALGORITHM_ID, ED448_ALGORITHM_OID};
 pub use sign::{
     EdwardsScalarBytes, PointBytes, SecretKey, Signature, SignatureBytes, SigningKey, VerifyingKey,
 };
+#[cfg(feature = "signature")]
+pub use signature;

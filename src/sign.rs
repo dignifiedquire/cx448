@@ -1,5 +1,10 @@
 //! Ed448 keys and signatures of RFC 8032.
 
+#[cfg(feature = "pkcs8")]
+pub(crate) mod pkcs8;
+#[cfg(feature = "signature")]
+mod signature;
+
 use core::{
     fmt::{self, Formatter},
     hash::{Hash, Hasher},

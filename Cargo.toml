@@ -17,13 +17,19 @@ shake = { version = "0.1", default-features = false }
 subtle = { version = "2.6", default-features = false }
 
 # optional dependencies
+pkcs8 = { version = "0.11", optional = true, default-features = false }
 rand_core = { version = "0.10", optional = true, default-features = false }
+signature = { version = "3", optional = true, default-features = false }
 zeroize = { version = "1.8", optional = true, default-features = false }
 
 [features]
 # Exposes the internal functions, named as in libdecaf, without any stability guarantee.
 hazmat = []
+# Adds the encoding traits of `pkcs8`, which return heap-allocated documents.
+alloc = ["pkcs8?/alloc", "signature?/alloc"]
+pkcs8 = ["dep:pkcs8"]
 rand_core = ["dep:rand_core"]
+signature = ["dep:signature"]
 zeroize = ["dep:zeroize"]
 
 [dev-dependencies]

@@ -157,6 +157,9 @@ jobs:
           - --features hazmat
           - --features rand_core
           - --features zeroize
+          - --features signature
+          - --features pkcs8
+          - --features pkcs8,alloc
           - --all-features
         rustflags:
           - ""
