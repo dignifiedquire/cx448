@@ -187,7 +187,9 @@ impl FieldElement {
     pub fn eq(&self, b: &Self) -> Choice {
         let c = self.sub(b).strong_reduce();
         let ret = c.0.iter().fold(0, |ret, limb| ret | limb);
-        ret.ct_eq(&0)
+        // Without the barrier, x86-64 compilers test the limbs with `movmskps`, which BINSEC
+        // cannot analyse.
+        core::hint::black_box(ret).ct_eq(&0)
     }
 
     /// Returns the low bit of the canonical representative.
