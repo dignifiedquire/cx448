@@ -1,4 +1,5 @@
 mod vectors;
+mod wycheproof;
 
 use proptest::prelude::*;
 use shake::digest::Update;

@@ -1,5 +1,5 @@
 [files]
-extend-exclude = ["research/"]
+extend-exclude = ["research/", "thirdparty/"]
 
 [default.extend-words]
 # The signed carry of libdecaf.

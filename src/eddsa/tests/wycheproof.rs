@@ -1,0 +1,79 @@
+//! The Ed448 vectors of Wycheproof.
+
+extern crate std;
+
+use serde::Deserialize;
+use std::{fs::File, vec::Vec};
+
+use super::super::{Error, decaf_ed448_verify};
+
+#[derive(Deserialize)]
+struct TestFile {
+    #[serde(rename(deserialize = "numberOfTests"))]
+    number_of_tests: usize,
+    #[serde(rename(deserialize = "testGroups"))]
+    groups: Vec<TestGroup>,
+}
+
+#[derive(Deserialize)]
+struct TestGroup {
+    #[serde(rename(deserialize = "publicKey"))]
+    public_key: PublicKey,
+    tests: Vec<Test>,
+}
+
+#[derive(Deserialize)]
+struct PublicKey {
+    #[serde(with = "hex::serde")]
+    pk: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct Test {
+    #[serde(rename(deserialize = "tcId"))]
+    id: usize,
+    #[serde(with = "hex::serde")]
+    msg: Vec<u8>,
+    #[serde(with = "hex::serde")]
+    sig: Vec<u8>,
+    result: ExpectedResult,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum ExpectedResult {
+    Valid,
+    Invalid,
+}
+
+fn load_tests() -> TestFile {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/thirdparty/wycheproof/testvectors_v1/ed448_test.json"
+    );
+    let data_file = File::open(path)
+        .expect("failed to open data file (try running `git submodule update --init`)");
+    serde_json::from_reader(data_file).expect("invalid test JSON")
+}
+
+#[test]
+fn verify_agrees_with_wycheproof() {
+    let file = load_tests();
+    let mut count = 0;
+    for group in &file.groups {
+        let public_key = <[u8; 57]>::try_from(group.public_key.pk.as_slice()).unwrap();
+        for test in &group.tests {
+            count += 1;
+            let result = match <[u8; 114]>::try_from(test.sig.as_slice()) {
+                Ok(signature) => decaf_ed448_verify(&signature, &public_key, &test.msg, 0, b""),
+                Err(_) => Err(Error),
+            };
+            let expected = match test.result {
+                ExpectedResult::Valid => Ok(()),
+                ExpectedResult::Invalid => Err(Error),
+            };
+            assert_eq!(result, expected, "tcId {}", test.id);
+        }
+    }
+    assert_eq!(count, file.number_of_tests);
+}
