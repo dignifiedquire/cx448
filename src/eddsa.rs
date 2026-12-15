@@ -37,6 +37,15 @@ pub const EDDSA_PREHASH_BYTES: usize = 64;
 /// The domain separator of the hash.
 const DOM_S: &[u8] = b"SigEd448";
 
+/// The two modes of RFC 8032, section 5.2.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Mode {
+    /// The message is signed as it is.
+    Ed448,
+    /// The message is the 64 bytes of SHAKE256 output of the message to sign.
+    Ed448ph,
+}
+
 /// A context of more than 255 bytes, a public key that does not belong to the private key,
 /// or a signature that does not verify.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
@@ -99,15 +108,15 @@ fn hash_final<const N: usize>(hash: Shake256) -> [u8; N] {
     out
 }
 
-fn hash_init_with_dom(prehashed: u8, for_prehash: u8, context: &[u8]) -> Result<Shake256, Error> {
+fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, Error> {
     let context_len = u8::try_from(context.len()).map_err(|_| Error)?;
     let mut hash = Shake256::default();
 
-    let dom = [
-        2u8.wrapping_sub(u8::from(prehashed == 0))
-            .wrapping_sub(u8::from(for_prehash == 0)),
-        context_len,
-    ];
+    let phflag = match mode {
+        Mode::Ed448 => 0,
+        Mode::Ed448ph => 1,
+    };
+    let dom = [phflag, context_len];
     hash.update(DOM_S);
     hash.update(&dom);
     if context_len > 0 {
@@ -157,7 +166,7 @@ fn decaf_ed448_sign_internal(
     privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     message: &[u8],
-    prehashed: u8,
+    mode: Mode,
     context: &[u8],
 ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], Error> {
     // Schedule the secret key
@@ -170,7 +179,7 @@ fn decaf_ed448_sign_internal(
     decaf_bzero(&mut clamped);
 
     // Hash to create the nonce
-    let hash = hash_init_with_dom(prehashed, 0, context).map(|mut hash| {
+    let hash = hash_init_with_dom(mode, context).map(|mut hash| {
         hash.update(seed);
         hash.update(message);
         hash
@@ -195,7 +204,7 @@ fn decaf_ed448_sign_internal(
     let nonce_point = p.point_mul_by_ratio_and_encode_like_eddsa();
 
     // Compute the challenge
-    let mut hash = hash_init_with_dom(prehashed, 0, context)?;
+    let mut hash = hash_init_with_dom(mode, context)?;
     hash.update(&nonce_point);
     hash.update(pubkey);
     hash.update(message);
@@ -221,14 +230,14 @@ pub fn decaf_ed448_sign(
     privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     message: &[u8],
-    prehashed: u8,
+    mode: Mode,
     context: &[u8],
 ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], Error> {
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
     if !bool::from(rederived_pubkey.ct_eq(pubkey)) {
         return Err(Error);
     }
-    decaf_ed448_sign_internal(privkey, &rederived_pubkey, message, prehashed, context)
+    decaf_ed448_sign_internal(privkey, &rederived_pubkey, message, mode, context)
 }
 
 /// Returns the signature of the message fed to `hash` under `privkey`.
@@ -249,7 +258,7 @@ pub fn decaf_ed448_sign_prehash(
         return Err(Error);
     }
 
-    decaf_ed448_sign_internal(privkey, &rederived_pubkey, &hash_output, 1, context)
+    decaf_ed448_sign_internal(privkey, &rederived_pubkey, &hash_output, Mode::Ed448ph, context)
 }
 
 impl Keypair {
@@ -285,10 +294,10 @@ impl Keypair {
     pub fn decaf_ed448_keypair_sign(
         &self,
         message: &[u8],
-        prehashed: u8,
+        mode: Mode,
         context: &[u8],
     ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], Error> {
-        decaf_ed448_sign_internal(&self.privkey, &self.pubkey, message, prehashed, context)
+        decaf_ed448_sign_internal(&self.privkey, &self.pubkey, message, mode, context)
     }
 
     /// Returns the signature of the message fed to `hash`.
@@ -302,7 +311,7 @@ impl Keypair {
         context: &[u8],
     ) -> Result<[u8; DECAF_EDDSA_448_SIGNATURE_BYTES], Error> {
         let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-        decaf_ed448_sign_internal(&self.privkey, &self.pubkey, &hash_output, 1, context)
+        decaf_ed448_sign_internal(&self.privkey, &self.pubkey, &hash_output, Mode::Ed448ph, context)
     }
 }
 
@@ -315,7 +324,7 @@ pub fn decaf_ed448_verify(
     signature: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     message: &[u8],
-    prehashed: u8,
+    mode: Mode,
     context: &[u8],
 ) -> Result<(), Error> {
     let (r, s) = signature.split_at(DECAF_EDDSA_448_PUBLIC_BYTES);
@@ -333,7 +342,7 @@ pub fn decaf_ed448_verify(
     }
 
     // Compute the challenge
-    let mut hash = hash_init_with_dom(prehashed, 0, context)?;
+    let mut hash = hash_init_with_dom(mode, context)?;
     hash.update(&r_bytes);
     hash.update(pubkey);
     hash.update(message);
@@ -381,7 +390,7 @@ pub fn decaf_ed448_verify_prehash(
     context: &[u8],
 ) -> Result<(), Error> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-    decaf_ed448_verify(signature, pubkey, &hash_output, 1, context)
+    decaf_ed448_verify(signature, pubkey, &hash_output, Mode::Ed448ph, context)
 }
 
 #[cfg(test)]

@@ -2,7 +2,9 @@ use crate::rng::{PrivateRng, PublicRng};
 use checkct_macros::checkct;
 use core::hint::black_box;
 use cx448::{
-    eddsa::{Keypair, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key},
+    eddsa::{
+        Keypair, Mode, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
+    },
     field::FieldElement,
     point::{DECAF_X448_BASE_POINT, Point, Precomputed, decaf_x448, decaf_x448_derive_public_key},
     scalar::Scalar,
@@ -167,7 +169,7 @@ probe!(
     ed448_keypair_sign,
     Keypair::decaf_ed448_derive_keypair(&secret_bytes()).decaf_ed448_keypair_sign(
         &public_bytes::<32>(),
-        0,
+        Mode::Ed448,
         &[]
     )
 );
@@ -175,7 +177,7 @@ probe!(
     ed448_keypair_sign_prehashed_with_context,
     Keypair::decaf_ed448_derive_keypair(&secret_bytes()).decaf_ed448_keypair_sign(
         &public_bytes::<64>(),
-        1,
+        Mode::Ed448ph,
         &public_bytes::<8>()
     )
 );

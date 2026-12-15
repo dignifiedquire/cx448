@@ -5,7 +5,7 @@ use proptest::prelude::*;
 use shake::digest::Update;
 
 use super::{
-    Error, Keypair, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
+    Error, Keypair, Mode, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
     decaf_ed448_prehash_init, decaf_ed448_sign, decaf_ed448_sign_prehash, decaf_ed448_verify,
     decaf_ed448_verify_prehash,
 };
@@ -18,7 +18,7 @@ fn sign(v: &Vector) -> Result<[u8; 114], Error> {
         hash.update(v.message);
         decaf_ed448_sign_prehash(&v.secret_key, &v.public_key, &hash, v.context)
     } else {
-        decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, 0, v.context)
+        decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, v.context)
     }
 }
 
@@ -34,7 +34,7 @@ fn verify(
         hash.update(message);
         decaf_ed448_verify_prehash(signature, public_key, &hash, context)
     } else {
-        decaf_ed448_verify(signature, public_key, message, 0, context)
+        decaf_ed448_verify(signature, public_key, message, Mode::Ed448, context)
     }
 }
 
@@ -74,7 +74,7 @@ fn keypair_sign_matches_rfc_8032() {
             hash.update(v.message);
             keypair.decaf_ed448_keypair_sign_prehash(&hash, v.context)
         } else {
-            keypair.decaf_ed448_keypair_sign(v.message, 0, v.context)
+            keypair.decaf_ed448_keypair_sign(v.message, Mode::Ed448, v.context)
         };
         assert_eq!(signature, Ok(v.signature), "{}", v.name);
     }
@@ -135,7 +135,7 @@ fn verify_rejects_a_changed_message_context_key_or_mode() {
             &plain.signature,
             &plain.public_key,
             plain.message,
-            1,
+            Mode::Ed448ph,
             plain.context
         ),
         Err(Error)
@@ -180,7 +180,7 @@ fn verify_rejects_a_nonce_point_of_the_identity() {
     super::clamp(&mut secret_scalar_ser);
     let secret_scalar = super::Scalar::decode_long(&secret_scalar_ser);
 
-    let mut hash = super::hash_init_with_dom(0, 0, v.context).unwrap();
+    let mut hash = super::hash_init_with_dom(Mode::Ed448, v.context).unwrap();
     hash.update(&signature[..57]);
     hash.update(&v.public_key);
     hash.update(v.message);
@@ -197,14 +197,14 @@ fn verify_rejects_a_nonce_point_of_the_identity() {
 #[test]
 fn a_context_of_one_byte_is_part_of_the_signature() {
     let v = &VECTORS[0];
-    let with_context = decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, 0, b"a").unwrap();
+    let with_context = decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, b"a").unwrap();
     assert_ne!(with_context, v.signature);
     assert_eq!(
-        decaf_ed448_verify(&with_context, &v.public_key, v.message, 0, b"a"),
+        decaf_ed448_verify(&with_context, &v.public_key, v.message, Mode::Ed448, b"a"),
         Ok(())
     );
     assert_eq!(
-        decaf_ed448_verify(&with_context, &v.public_key, v.message, 0, b"b"),
+        decaf_ed448_verify(&with_context, &v.public_key, v.message, Mode::Ed448, b"b"),
         Err(Error)
     );
 }
@@ -213,7 +213,7 @@ fn a_context_of_one_byte_is_part_of_the_signature() {
 fn sign_rejects_a_public_key_of_another_private_key() {
     let (v, other) = (&VECTORS[0], &VECTORS[1]);
     assert_eq!(
-        decaf_ed448_sign(&v.secret_key, &other.public_key, v.message, 0, v.context),
+        decaf_ed448_sign(&v.secret_key, &other.public_key, v.message, Mode::Ed448, v.context),
         Err(Error)
     );
     let hash = decaf_ed448_prehash_init();
@@ -226,13 +226,13 @@ fn sign_rejects_a_public_key_of_another_private_key() {
 #[test]
 fn a_context_of_256_bytes_is_rejected() {
     let v = &VECTORS[0];
-    assert!(decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, 0, &[0; 255]).is_ok());
+    assert!(decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, &[0; 255]).is_ok());
     assert_eq!(
-        decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, 0, &[0; 256]),
+        decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, &[0; 256]),
         Err(Error)
     );
     assert_eq!(
-        decaf_ed448_verify(&v.signature, &v.public_key, v.message, 0, &[0; 256]),
+        decaf_ed448_verify(&v.signature, &v.public_key, v.message, Mode::Ed448, &[0; 256]),
         Err(Error)
     );
 }
@@ -276,8 +276,8 @@ proptest! {
         let mut secret_key = [0; 57];
         secret_key.copy_from_slice(&secret);
         let public_key = decaf_ed448_derive_public_key(&secret_key);
-        let signature = decaf_ed448_sign(&secret_key, &public_key, &message, 0, &context).unwrap();
-        prop_assert_eq!(decaf_ed448_verify(&signature, &public_key, &message, 0, &context), Ok(()));
+        let signature = decaf_ed448_sign(&secret_key, &public_key, &message, Mode::Ed448, &context).unwrap();
+        prop_assert_eq!(decaf_ed448_verify(&signature, &public_key, &message, Mode::Ed448, &context), Ok(()));
     }
 
     #[test]

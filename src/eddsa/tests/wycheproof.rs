@@ -5,7 +5,7 @@ extern crate std;
 use serde::Deserialize;
 use std::{fs::File, vec::Vec};
 
-use super::super::{Error, decaf_ed448_verify};
+use super::super::{Error, Mode, decaf_ed448_verify};
 
 #[derive(Deserialize)]
 struct TestFile {
@@ -65,7 +65,7 @@ fn verify_agrees_with_wycheproof() {
         for test in &group.tests {
             count += 1;
             let result = match <[u8; 114]>::try_from(test.sig.as_slice()) {
-                Ok(signature) => decaf_ed448_verify(&signature, &public_key, &test.msg, 0, b""),
+                Ok(signature) => decaf_ed448_verify(&signature, &public_key, &test.msg, Mode::Ed448, b""),
                 Err(_) => Err(Error),
             };
             let expected = match test.result {

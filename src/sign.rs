@@ -10,7 +10,7 @@ use shake::Shake256;
 use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
-    eddsa::{EDDSA_PREHASH_BYTES, Keypair, decaf_ed448_verify, decaf_ed448_verify_prehash},
+    eddsa::{EDDSA_PREHASH_BYTES, Keypair, Mode, decaf_ed448_verify, decaf_ed448_verify_prehash},
     point::Point,
 };
 
@@ -166,7 +166,7 @@ impl SigningKey {
     /// If `context` is longer than 255 bytes.
     pub fn sign_ctx(&self, context: &[u8], message: &[u8]) -> Result<Signature, SigningError> {
         self.keypair
-            .decaf_ed448_keypair_sign(message, 0, context)
+            .decaf_ed448_keypair_sign(message, Mode::Ed448, context)
             .map(Signature)
             .map_err(|_| SigningError::PrehashedContextLength)
     }
@@ -200,7 +200,7 @@ impl SigningKey {
         prehashed_message: &[u8; EDDSA_PREHASH_BYTES],
     ) -> Result<Signature, SigningError> {
         self.keypair
-            .decaf_ed448_keypair_sign(prehashed_message, 1, context)
+            .decaf_ed448_keypair_sign(prehashed_message, Mode::Ed448ph, context)
             .map(Signature)
             .map_err(|_| SigningError::PrehashedContextLength)
     }
@@ -326,7 +326,7 @@ impl VerifyingKey {
         context: &[u8],
         message: &[u8],
     ) -> Result<(), SigningError> {
-        decaf_ed448_verify(&signature.0, &self.0, message, 0, context)
+        decaf_ed448_verify(&signature.0, &self.0, message, Mode::Ed448, context)
             .map_err(|_| SigningError::Verify)
     }
 
@@ -362,8 +362,14 @@ impl VerifyingKey {
         context: &[u8],
         prehashed_message: &[u8; EDDSA_PREHASH_BYTES],
     ) -> Result<(), SigningError> {
-        decaf_ed448_verify(&signature.0, &self.0, prehashed_message, 1, context)
-            .map_err(|_| SigningError::Verify)
+        decaf_ed448_verify(
+            &signature.0,
+            &self.0,
+            prehashed_message,
+            Mode::Ed448ph,
+            context,
+        )
+        .map_err(|_| SigningError::Verify)
     }
 }
 

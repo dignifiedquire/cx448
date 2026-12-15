@@ -7,7 +7,7 @@ use core::hint::black_box;
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use cx448::{
-    eddsa::{Keypair, decaf_ed448_derive_public_key, decaf_ed448_verify},
+    eddsa::{Keypair, Mode, decaf_ed448_derive_public_key, decaf_ed448_verify},
     field::FieldElement,
     point::{DECAF_X448_BASE_POINT, Point, Precomputed, decaf_x448, decaf_x448_derive_public_key},
     scalar::Scalar,
@@ -148,7 +148,9 @@ fn ed448(c: &mut Criterion) {
     .map(bytes);
     let keypairs = keys.each_ref().map(Keypair::decaf_ed448_derive_keypair);
     let signed = keypairs.each_ref().map(|keypair| {
-        let signature = keypair.decaf_ed448_keypair_sign(&message, 0, b"").unwrap();
+        let signature = keypair
+            .decaf_ed448_keypair_sign(&message, Mode::Ed448, b"")
+            .unwrap();
         (keypair.decaf_ed448_keypair_extract_public_key(), signature)
     });
 
@@ -157,7 +159,7 @@ fn ed448(c: &mut Criterion) {
         bench.iter(|| decaf_ed448_derive_public_key(black_box(&keys[0])));
     });
     group.bench_function("sign", |bench| {
-        bench.iter(|| keypairs[0].decaf_ed448_keypair_sign(black_box(&message), 0, b""));
+        bench.iter(|| keypairs[0].decaf_ed448_keypair_sign(black_box(&message), Mode::Ed448, b""));
     });
     // Verification takes a time that depends on its inputs, so it walks several signatures.
     group.bench_function("verify", |bench| {
@@ -167,7 +169,9 @@ fn ed448(c: &mut Criterion) {
                 i = (i + 1) % signed.len();
                 signed[i]
             },
-            |(public_key, signature)| decaf_ed448_verify(&signature, &public_key, &message, 0, b""),
+            |(public_key, signature)| {
+                decaf_ed448_verify(&signature, &public_key, &message, Mode::Ed448, b"")
+            },
             BatchSize::SmallInput,
         );
     });
