@@ -1,0 +1,178 @@
+//! Benchmarks of the field, the scalars, the points and the whole operations.
+
+#![allow(missing_docs, reason = "benchmarks")]
+#![allow(clippy::unwrap_used, reason = "benchmarks")]
+
+use core::hint::black_box;
+
+use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
+use cx448::{
+    eddsa::{Keypair, decaf_ed448_derive_public_key, decaf_ed448_verify},
+    field::FieldElement,
+    point::{DECAF_X448_BASE_POINT, Point, Precomputed, decaf_x448, decaf_x448_derive_public_key},
+    scalar::Scalar,
+};
+use subtle::Choice;
+
+/// Returns bytes that differ for each `seed`.
+fn bytes<const N: usize>(seed: u8) -> [u8; N] {
+    let mut state = u64::from(seed).wrapping_mul(0x9e37_79b9_7f4a_7c15) | 1;
+    core::array::from_fn(|_| {
+        state ^= state << 13;
+        state ^= state >> 7;
+        state ^= state << 17;
+        state.to_le_bytes()[0]
+    })
+}
+
+fn field(c: &mut Criterion) {
+    let (a, _) = FieldElement::deserialize(&bytes(1), 0);
+    let (b, _) = FieldElement::deserialize(&bytes(2), 0);
+    let mut group = c.benchmark_group("field");
+    group.bench_function("mul", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = black_box(x).mul(&b);
+            x
+        });
+    });
+    group.bench_function("sqr", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = black_box(x).sqr();
+            x
+        });
+    });
+    group.bench_function("add and sub", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = black_box(x).add(&b).sub(&a);
+            x
+        });
+    });
+    group.bench_function("invert", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = black_box(x).invert();
+            x
+        });
+    });
+    group.finish();
+}
+
+fn scalar(c: &mut Criterion) {
+    let a = Scalar::decode_long(&bytes::<56>(3));
+    let b = Scalar::decode_long(&bytes::<56>(4));
+    let mut group = c.benchmark_group("scalar");
+    group.bench_function("mul", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = black_box(x).mul(&b);
+            x
+        });
+    });
+    group.bench_function("decode_long, 114 bytes", |bench| {
+        let wide = bytes::<114>(5);
+        bench.iter(|| Scalar::decode_long(black_box(&wide)));
+    });
+    group.bench_function("invert", |bench| {
+        bench.iter(|| black_box(a).invert());
+    });
+    group.finish();
+}
+
+fn point(c: &mut Criterion) {
+    let a = Scalar::decode_long(&bytes::<56>(6));
+    let b = Scalar::decode_long(&bytes::<56>(7));
+    let p = Point::BASE.point_scalarmul(&a);
+    let q = Point::BASE.point_scalarmul(&b);
+    let mut group = c.benchmark_group("point");
+    group.bench_function("add", |bench| {
+        let mut x = p;
+        bench.iter(|| {
+            x = black_box(x).point_add(&q);
+            x
+        });
+    });
+    group.bench_function("double", |bench| {
+        let mut x = p;
+        bench.iter(|| {
+            x = black_box(x).point_double();
+            x
+        });
+    });
+    group.bench_function("scalarmul", |bench| {
+        bench.iter(|| black_box(p).point_scalarmul(&a));
+    });
+    group.bench_function("precomputed_scalarmul", |bench| {
+        bench.iter(|| Point::precomputed_scalarmul(&Precomputed::BASE, black_box(&a)));
+    });
+    group.bench_function("base_double_scalarmul_non_secret", |bench| {
+        bench.iter(|| Point::base_double_scalarmul_non_secret(black_box(&a), &p, &b));
+    });
+    group.bench_function("encode", |bench| {
+        bench.iter(|| black_box(p).point_encode());
+    });
+    group.bench_function("decode", |bench| {
+        let encoded = p.point_encode();
+        bench.iter(|| Point::point_decode(black_box(&encoded), Choice::from(0)));
+    });
+    group.bench_function("from_hash_uniform", |bench| {
+        let hashed = bytes::<112>(8);
+        bench.iter(|| Point::point_from_hash_uniform(black_box(&hashed)));
+    });
+    group.finish();
+}
+
+fn x448(c: &mut Criterion) {
+    let scalar = bytes::<56>(9);
+    let peer = decaf_x448_derive_public_key(&bytes(10));
+    let mut group = c.benchmark_group("x448");
+    group.bench_function("shared secret", |bench| {
+        bench.iter(|| decaf_x448(black_box(&peer), black_box(&scalar)));
+    });
+    group.bench_function("public key", |bench| {
+        bench.iter(|| decaf_x448_derive_public_key(black_box(&scalar)));
+    });
+    group.bench_function("public key, ladder", |bench| {
+        bench.iter(|| decaf_x448(&DECAF_X448_BASE_POINT, black_box(&scalar)));
+    });
+    group.finish();
+}
+
+fn ed448(c: &mut Criterion) {
+    let message = bytes::<64>(11);
+    let keys: [[u8; 57]; 16] = [
+        12u8, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
+    ]
+    .map(bytes);
+    let keypairs = keys.each_ref().map(Keypair::decaf_ed448_derive_keypair);
+    let signed = keypairs.each_ref().map(|keypair| {
+        let signature = keypair.decaf_ed448_keypair_sign(&message, 0, b"").unwrap();
+        (keypair.decaf_ed448_keypair_extract_public_key(), signature)
+    });
+
+    let mut group = c.benchmark_group("ed448");
+    group.bench_function("public key", |bench| {
+        bench.iter(|| decaf_ed448_derive_public_key(black_box(&keys[0])));
+    });
+    group.bench_function("sign", |bench| {
+        bench.iter(|| keypairs[0].decaf_ed448_keypair_sign(black_box(&message), 0, b""));
+    });
+    // Verification takes a time that depends on its inputs, so it walks several signatures.
+    group.bench_function("verify", |bench| {
+        let mut i = 0;
+        bench.iter_batched(
+            || {
+                i = (i + 1) % signed.len();
+                signed[i]
+            },
+            |(public_key, signature)| decaf_ed448_verify(&signature, &public_key, &message, 0, b""),
+            BatchSize::SmallInput,
+        );
+    });
+    group.finish();
+}
+
+criterion_group!(benches, field, scalar, point, x448, ed448);
+criterion_main!(benches);

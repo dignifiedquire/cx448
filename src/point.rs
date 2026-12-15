@@ -52,22 +52,22 @@ const COFACTOR: u8 = 4;
 const DECAF_X448_ENCODE_RATIO: u32 = 2;
 
 /// The bytes of an X448 public key.
-pub(crate) const X_PUBLIC_BYTES: usize = SER_BYTES;
+pub const X_PUBLIC_BYTES: usize = SER_BYTES;
 
 /// The bytes of an X448 private key.
-pub(crate) const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
+pub const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
 
 /// The bits of an X448 private key.
 const X_PRIVATE_BITS: usize = 448;
 
 /// The bytes of an Ed448 public key.
-pub(crate) const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
+pub const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
 
 /// The bytes of an Ed448 private key.
-pub(crate) const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
+pub const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
 
 /// The u-coordinate of the X448 base point.
-pub(crate) const DECAF_X448_BASE_POINT: [u8; X_PUBLIC_BYTES] = {
+pub const DECAF_X448_BASE_POINT: [u8; X_PUBLIC_BYTES] = {
     let mut base = [0; X_PUBLIC_BYTES];
     base[0] = 5;
     base
@@ -110,31 +110,31 @@ const RISTRETTO_FACTOR: FieldElement = FieldElement::literal([
 
 /// A point in extended coordinates, with `x * y = z * t`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Point {
-    pub(crate) x: FieldElement,
-    pub(crate) y: FieldElement,
-    pub(crate) z: FieldElement,
-    pub(crate) t: FieldElement,
+pub struct Point {
+    pub x: FieldElement,
+    pub y: FieldElement,
+    pub z: FieldElement,
+    pub t: FieldElement,
 }
 
 /// A point as `(y - x, y + x, 2 * d * x * y)`, with `z = 1`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Niels {
-    pub(crate) a: FieldElement,
-    pub(crate) b: FieldElement,
-    pub(crate) c: FieldElement,
+pub struct Niels {
+    pub a: FieldElement,
+    pub b: FieldElement,
+    pub c: FieldElement,
 }
 
 /// A point as `(y - x, y + x, 2 * d * t)` and `2 * z`.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct PNiels {
-    pub(crate) n: Niels,
-    pub(crate) z: FieldElement,
+pub struct PNiels {
+    pub n: Niels,
+    pub z: FieldElement,
 }
 
 impl Niels {
     /// Returns `-self` if `neg` is set, and `self` otherwise.
-    pub(crate) fn cond_neg_niels(&self, neg: Choice) -> Self {
+    pub fn cond_neg_niels(&self, neg: Choice) -> Self {
         let (mut a, mut b) = (self.a, self.b);
         FieldElement::cond_swap(&mut a, &mut b, neg);
         Self {
@@ -166,13 +166,13 @@ impl ConditionallySelectable for PNiels {
 
 /// The comb tables of a point.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Precomputed {
-    pub(crate) table: [Niels; COMBS_N << (COMBS_T - 1)],
+pub struct Precomputed {
+    pub table: [Niels; COMBS_N << (COMBS_T - 1)],
 }
 
 impl Precomputed {
     /// The comb tables of the generator.
-    pub(crate) const BASE: Self = Self {
+    pub const BASE: Self = Self {
         table: tables::PRECOMPUTED_BASE,
     };
 }
@@ -322,7 +322,7 @@ fn constant_time_lookup<T: ConditionallySelectable>(table: &[T], idx: Word) -> T
 
 impl Point {
     /// The identity, `(0, 1)`.
-    pub(crate) const IDENTITY: Self = Self {
+    pub const IDENTITY: Self = Self {
         x: FieldElement::ZERO,
         y: FieldElement::ONE,
         z: FieldElement::ONE,
@@ -330,7 +330,7 @@ impl Point {
     };
 
     /// The generator of the prime-order subgroup.
-    pub(crate) const BASE: Self = Self {
+    pub const BASE: Self = Self {
         x: FieldElement::literal([
             0x0000_0000_0000_0000,
             0x0000_0000_0000_0000,
@@ -365,7 +365,7 @@ impl Point {
     };
 
     /// Returns `s`, `inv_el_sum` and `inv_el_m1` of the encoding of `self`.
-    pub(crate) fn deisogenize(
+    pub fn deisogenize(
         &self,
         toggle_s: Choice,
         toggle_altx: Choice,
@@ -400,14 +400,14 @@ impl Point {
     }
 
     /// Returns the Decaf448 encoding of `self`.
-    pub(crate) fn point_encode(&self) -> [u8; SER_BYTES] {
+    pub fn point_encode(&self) -> [u8; SER_BYTES] {
         let zero = Choice::from(0);
         let (s, _, _) = self.deisogenize(zero, zero, zero);
         s.serialize()
     }
 
     /// Returns the point with the given Decaf448 encoding, and whether the encoding is valid.
-    pub(crate) fn point_decode(ser: &[u8; SER_BYTES], allow_identity: Choice) -> (Self, Choice) {
+    pub fn point_decode(ser: &[u8; SER_BYTES], allow_identity: Choice) -> (Self, Choice) {
         let (s, mut succ) = FieldElement::deserialize(ser, 0);
         succ &= allow_identity | !s.eq(&FieldElement::ZERO);
         succ &= !s.lobit();
@@ -458,7 +458,7 @@ impl Point {
     }
 
     /// Returns `self - r`.
-    pub(crate) fn point_sub(&self, r: &Self) -> Self {
+    pub fn point_sub(&self, r: &Self) -> Self {
         let q = self;
         let b = q.y.sub_nr(&q.x); // 3+e
         let d = r.y.sub_nr(&r.x); // 3+e
@@ -487,7 +487,7 @@ impl Point {
     }
 
     /// Returns `self + r`.
-    pub(crate) fn point_add(&self, r: &Self) -> Self {
+    pub fn point_add(&self, r: &Self) -> Self {
         let q = self;
         let b = q.y.sub_nr(&q.x); // 3+e
         let c = r.y.sub_nr(&r.x); // 3+e
@@ -540,12 +540,12 @@ impl Point {
     }
 
     /// Returns `2 * self`.
-    pub(crate) fn point_double(&self) -> Self {
+    pub fn point_double(&self) -> Self {
         self.point_double_internal(false)
     }
 
     /// Returns `-self`.
-    pub(crate) fn point_negate(&self) -> Self {
+    pub fn point_negate(&self) -> Self {
         Self {
             x: FieldElement::ZERO.sub(&self.x),
             y: self.y,
@@ -650,7 +650,7 @@ impl Point {
     }
 
     /// Returns `scalar * self`.
-    pub(crate) fn point_scalarmul(&self, scalar: &Scalar) -> Self {
+    pub fn point_scalarmul(&self, scalar: &Scalar) -> Self {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
@@ -697,7 +697,7 @@ impl Point {
     }
 
     /// Returns `scalarb * self + scalarc * c`.
-    pub(crate) fn point_double_scalarmul(
+    pub fn point_double_scalarmul(
         &self,
         scalarb: &Scalar,
         c: &Self,
@@ -754,7 +754,7 @@ impl Point {
     }
 
     /// Returns `scalar1 * self` and `scalar2 * self`.
-    pub(crate) fn point_dual_scalarmul(&self, scalar1: &Scalar, scalar2: &Scalar) -> (Self, Self) {
+    pub fn point_dual_scalarmul(&self, scalar1: &Scalar, scalar2: &Scalar) -> (Self, Self) {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
@@ -812,7 +812,7 @@ impl Point {
     }
 
     /// Returns `self` plus the point of order two, the same element of the Decaf448 group.
-    pub(crate) fn point_debugging_torque(&self) -> Self {
+    pub fn point_debugging_torque(&self) -> Self {
         Self {
             x: FieldElement::ZERO.sub(&self.x),
             y: FieldElement::ZERO.sub(&self.y),
@@ -822,7 +822,7 @@ impl Point {
     }
 
     /// Returns `self` with its coordinates scaled by `factor`, or by one if `factor` is zero.
-    pub(crate) fn point_debugging_pscale(&self, factor: &[u8; SER_BYTES]) -> Self {
+    pub fn point_debugging_pscale(&self, factor: &[u8; SER_BYTES]) -> Self {
         // NB this means you'll never pscale by negative numbers for p521
         let (gfac, _) = FieldElement::deserialize(factor, 0);
         let gfac = FieldElement::cond_sel(&gfac, &FieldElement::ONE, gfac.eq(&FieldElement::ZERO));
@@ -835,7 +835,7 @@ impl Point {
     }
 
     /// Returns the comb tables of `base`.
-    pub(crate) fn precompute(base: &Self) -> Precomputed {
+    pub fn precompute(base: &Self) -> Precomputed {
         const N: usize = COMBS_N;
         const T: usize = COMBS_T;
         const S: usize = COMBS_S;
@@ -911,7 +911,7 @@ impl Point {
     }
 
     /// Returns `scalar` times the point of `table`.
-    pub(crate) fn precomputed_scalarmul(table: &Precomputed, scalar: &Scalar) -> Self {
+    pub fn precomputed_scalarmul(table: &Precomputed, scalar: &Scalar) -> Self {
         const N: usize = COMBS_N;
         const T: usize = COMBS_T;
         const S: usize = COMBS_S;
@@ -954,13 +954,13 @@ impl Point {
     }
 
     /// Returns `b` if `pick_b` is set, and `a` otherwise.
-    pub(crate) fn point_cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
+    pub fn point_cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
         Self::conditional_select(a, b, pick_b)
     }
 
     /// Returns the encoding of `scalar` times the point encoded in `base`, and whether `base`
     /// is valid. For an invalid `base`, the generator stands in.
-    pub(crate) fn direct_scalarmul(
+    pub fn direct_scalarmul(
         base: &[u8; SER_BYTES],
         scalar: &Scalar,
         allow_identity: Choice,
@@ -972,7 +972,7 @@ impl Point {
     }
 
     /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
-    pub(crate) fn point_mul_by_ratio_and_encode_like_eddsa(
+    pub fn point_mul_by_ratio_and_encode_like_eddsa(
         &self,
     ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
         // The point is now on the twisted curve. Move it to untwisted.
@@ -1008,7 +1008,7 @@ impl Point {
 
     /// Returns the point with the given Ed448 encoding, mapped to the twisted curve, and
     /// whether the encoding is valid.
-    pub(crate) fn point_decode_like_eddsa_and_mul_by_ratio(
+    pub fn point_decode_like_eddsa_and_mul_by_ratio(
         enc: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     ) -> (Self, Choice) {
         let mut enc2 = *enc;
@@ -1062,7 +1062,7 @@ impl Point {
     }
 
     /// Returns the X448 encoding of `2 * self`, mapped to Curve448.
-    pub(crate) fn point_mul_by_ratio_and_encode_like_x448(&self) -> [u8; X_PUBLIC_BYTES] {
+    pub fn point_mul_by_ratio_and_encode_like_x448(&self) -> [u8; X_PUBLIC_BYTES] {
         let q = self;
         // 1/x
         let t = q.x.invert();
@@ -1096,7 +1096,7 @@ impl Point {
     }
 
     /// Returns the odd multiples 1 to 63 of `base` with `z = 1`.
-    pub(crate) fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
+    pub fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
         let tmp: [PNiels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] =
             Self::prepare_wnaf_table(base, DECAF_WNAF_FIXED_TABLE_BITS);
         let mut out = tmp.map(|pn| pn.n);
@@ -1107,7 +1107,7 @@ impl Point {
     }
 
     /// Returns `scalar1 * BASE + scalar2 * base2`. The time depends on all inputs.
-    pub(crate) fn base_double_scalarmul_non_secret(
+    pub fn base_double_scalarmul_non_secret(
         scalar1: &Scalar,
         base2: &Self,
         scalar2: &Scalar,
@@ -1186,7 +1186,7 @@ impl Point {
     }
 
     /// Returns whether `self` and `q` are the same element of the Decaf448 group.
-    pub(crate) fn point_eq(&self, q: &Self) -> Choice {
+    pub fn point_eq(&self, q: &Self) -> Choice {
         // equality mod 2-torsion compares x/y
         let p = self;
         let a = p.y.mul(&q.x);
@@ -1195,7 +1195,7 @@ impl Point {
     }
 
     /// Returns whether `self` is on the curve with consistent coordinates.
-    pub(crate) fn point_valid(&self) -> Choice {
+    pub fn point_valid(&self) -> Choice {
         let p = self;
         let a = p.x.mul(&p.y);
         let b = p.z.mul(&p.t);
@@ -1242,7 +1242,7 @@ impl zeroize::Zeroize for PNiels {
 
 /// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
 /// it is nonzero.
-pub(crate) fn decaf_x448(
+pub fn decaf_x448(
     base: &[u8; X_PUBLIC_BYTES],
     scalar: &[u8; X_PRIVATE_BYTES],
 ) -> ([u8; X_PUBLIC_BYTES], Choice) {
@@ -1304,7 +1304,7 @@ pub(crate) fn decaf_x448(
 }
 
 /// Returns the X448 public key of the point with the given Ed448 encoding.
-pub(crate) fn decaf_ed448_convert_public_key_to_x448(
+pub fn decaf_ed448_convert_public_key_to_x448(
     ed: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
 ) -> [u8; X_PUBLIC_BYTES] {
     let mut ser = [0; SER_BYTES];
@@ -1323,12 +1323,12 @@ pub(crate) fn decaf_ed448_convert_public_key_to_x448(
 }
 
 /// Returns the X448 public key of `scalar`.
-pub(crate) fn decaf_x448_generate_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+pub fn decaf_x448_generate_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
     decaf_x448_derive_public_key(scalar)
 }
 
 /// Returns the X448 public key of `scalar`.
-pub(crate) fn decaf_x448_derive_public_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
+pub fn decaf_x448_derive_public_key(scalar: &[u8; X_PRIVATE_BYTES]) -> [u8; X_PUBLIC_BYTES] {
     // Scalar conditioning
     let mut scalar2 = *scalar;
     scalar2[0] &= COFACTOR.wrapping_neg();

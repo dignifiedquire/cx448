@@ -19,7 +19,7 @@ use crate::{
 };
 
 /// The bytes of a signature.
-pub(crate) const DECAF_EDDSA_448_SIGNATURE_BYTES: usize =
+pub const DECAF_EDDSA_448_SIGNATURE_BYTES: usize =
     DECAF_EDDSA_448_PUBLIC_BYTES + DECAF_EDDSA_448_PRIVATE_BYTES;
 
 /// The factor an encoded point is multiplied by.
@@ -32,7 +32,7 @@ const EDDSA_DECODE_RATIO: u32 = 4 / EDDSA_ENCODE_RATIO;
 const COFACTOR: u8 = 4;
 
 /// The bytes of a prehashed message.
-pub(crate) const EDDSA_PREHASH_BYTES: usize = 64;
+pub const EDDSA_PREHASH_BYTES: usize = 64;
 
 /// The domain separator of the hash.
 const DOM_S: &[u8] = b"SigEd448";
@@ -40,11 +40,12 @@ const DOM_S: &[u8] = b"SigEd448";
 /// A context of more than 255 bytes, a public key that does not belong to the private key,
 /// or a signature that does not verify.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
-pub(crate) struct Error;
+pub struct Error;
 
 /// A private key and its public key.
+#[allow(missing_copy_implementations, reason = "it holds a private key")]
 #[derive(Clone, Debug)]
-pub(crate) struct Keypair {
+pub struct Keypair {
     privkey: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: [u8; DECAF_EDDSA_448_PUBLIC_BYTES],
 }
@@ -116,12 +117,12 @@ fn hash_init_with_dom(prehashed: u8, for_prehash: u8, context: &[u8]) -> Result<
 }
 
 /// Returns the hash state to feed a message to before [`decaf_ed448_sign_prehash`].
-pub(crate) fn decaf_ed448_prehash_init() -> Shake256 {
+pub fn decaf_ed448_prehash_init() -> Shake256 {
     Shake256::default()
 }
 
 /// Returns the X448 private key of an Ed448 private key.
-pub(crate) fn decaf_ed448_convert_private_key_to_x448(
+pub fn decaf_ed448_convert_private_key_to_x448(
     ed: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
 ) -> [u8; X_PRIVATE_BYTES] {
     // pass the private key through hash_hash function
@@ -130,7 +131,7 @@ pub(crate) fn decaf_ed448_convert_private_key_to_x448(
 }
 
 /// Returns the public key of `privkey`.
-pub(crate) fn decaf_ed448_derive_public_key(
+pub fn decaf_ed448_derive_public_key(
     privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
 ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
     // only this much used for keygen
@@ -216,7 +217,7 @@ fn decaf_ed448_sign_internal(
 /// # Errors
 ///
 /// If `pubkey` is not the public key of `privkey`, or `context` is longer than 255 bytes.
-pub(crate) fn decaf_ed448_sign(
+pub fn decaf_ed448_sign(
     privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     message: &[u8],
@@ -235,7 +236,7 @@ pub(crate) fn decaf_ed448_sign(
 /// # Errors
 ///
 /// If `pubkey` is not the public key of `privkey`, or `context` is longer than 255 bytes.
-pub(crate) fn decaf_ed448_sign_prehash(
+pub fn decaf_ed448_sign_prehash(
     privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     hash: &Shake256,
@@ -253,7 +254,7 @@ pub(crate) fn decaf_ed448_sign_prehash(
 
 impl Keypair {
     /// Returns the key pair of `privkey`.
-    pub(crate) fn decaf_ed448_derive_keypair(
+    pub fn decaf_ed448_derive_keypair(
         privkey: &[u8; DECAF_EDDSA_448_PRIVATE_BYTES],
     ) -> Self {
         Self {
@@ -263,14 +264,14 @@ impl Keypair {
     }
 
     /// Returns the public key.
-    pub(crate) fn decaf_ed448_keypair_extract_public_key(
+    pub fn decaf_ed448_keypair_extract_public_key(
         &self,
     ) -> [u8; DECAF_EDDSA_448_PUBLIC_BYTES] {
         self.pubkey
     }
 
     /// Returns the private key.
-    pub(crate) fn decaf_ed448_keypair_extract_private_key(
+    pub fn decaf_ed448_keypair_extract_private_key(
         &self,
     ) -> [u8; DECAF_EDDSA_448_PRIVATE_BYTES] {
         self.privkey
@@ -281,7 +282,7 @@ impl Keypair {
     /// # Errors
     ///
     /// If `context` is longer than 255 bytes.
-    pub(crate) fn decaf_ed448_keypair_sign(
+    pub fn decaf_ed448_keypair_sign(
         &self,
         message: &[u8],
         prehashed: u8,
@@ -295,7 +296,7 @@ impl Keypair {
     /// # Errors
     ///
     /// If `context` is longer than 255 bytes.
-    pub(crate) fn decaf_ed448_keypair_sign_prehash(
+    pub fn decaf_ed448_keypair_sign_prehash(
         &self,
         hash: &Shake256,
         context: &[u8],
@@ -310,7 +311,7 @@ impl Keypair {
 /// # Errors
 ///
 /// If the signature does not verify.
-pub(crate) fn decaf_ed448_verify(
+pub fn decaf_ed448_verify(
     signature: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     message: &[u8],
@@ -373,7 +374,7 @@ pub(crate) fn decaf_ed448_verify(
 /// # Errors
 ///
 /// If the signature does not verify.
-pub(crate) fn decaf_ed448_verify_prehash(
+pub fn decaf_ed448_verify_prehash(
     signature: &[u8; DECAF_EDDSA_448_SIGNATURE_BYTES],
     pubkey: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
     hash: &Shake256,

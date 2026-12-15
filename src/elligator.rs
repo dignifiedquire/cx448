@@ -16,7 +16,7 @@ const EDWARDS_D: i32 = -39081;
 
 impl Point {
     /// Returns the point that the 56 bytes map to. Two inputs map to each point on average.
-    pub(crate) fn point_from_hash_nonuniform(ser: &[u8; SER_BYTES]) -> Self {
+    pub fn point_from_hash_nonuniform(ser: &[u8; SER_BYTES]) -> Self {
         // The field fills its bytes, so no bit of the input is masked off.
         let (r0, _) = FieldElement::deserialize(ser, 0);
         let r0 = r0.strong_reduce();
@@ -72,7 +72,7 @@ impl Point {
     }
 
     /// Returns the point that the 112 bytes map to, uniform over the group for uniform bytes.
-    pub(crate) fn point_from_hash_uniform(hashed_data: &[u8; 2 * SER_BYTES]) -> Self {
+    pub fn point_from_hash_uniform(hashed_data: &[u8; 2 * SER_BYTES]) -> Self {
         let (first, second) = hashed_data.split_at(SER_BYTES);
         let (mut ser1, mut ser2) = ([0; SER_BYTES], [0; SER_BYTES]);
         ser1.copy_from_slice(first);
@@ -84,7 +84,7 @@ impl Point {
 
     /// Returns bytes that [`Self::point_from_hash_nonuniform`] maps to `self`, and whether
     /// such bytes exist for the choice that the low four bits of `hint` make.
-    pub(crate) fn invert_elligator_nonuniform(&self, hint: u32) -> ([u8; SER_BYTES], Choice) {
+    pub fn invert_elligator_nonuniform(&self, hint: u32) -> ([u8; SER_BYTES], Choice) {
         let p = self;
         let bit = |i: u32| Choice::from(u8::from((hint >> i) & 1 == 1));
         let (sgn_s, sgn_altx, sgn_r0, sgn_ed_t) = (bit(0), bit(1), bit(2), bit(3));
@@ -115,7 +115,7 @@ impl Point {
 
     /// Returns the first half of 112 bytes that [`Self::point_from_hash_uniform`] maps to
     /// `self`, given the second half, and whether it exists for the choice of `hint`.
-    pub(crate) fn invert_elligator_uniform(
+    pub fn invert_elligator_uniform(
         &self,
         second_half: &[u8; SER_BYTES],
         hint: u32,

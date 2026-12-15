@@ -2,28 +2,23 @@
 #![doc = include_str!("../README.md")]
 #![forbid(unsafe_code)]
 
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the public interface is not written yet")
-)]
-mod eddsa;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the public interface is not written yet")
-)]
-mod elligator;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the public interface is not written yet")
-)]
-mod field;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the public interface is not written yet")
-)]
-mod point;
-#[cfg_attr(
-    not(test),
-    expect(dead_code, reason = "the public interface is not written yet")
-)]
-mod scalar;
+/// Declares a module that only the `hazmat` feature makes public.
+macro_rules! hazmat_mod {
+    ($($name:ident),*) => {
+        $(
+            #[cfg(feature = "hazmat")]
+            #[doc(hidden)]
+            #[allow(
+                clippy::must_use_candidate,
+                clippy::return_self_not_must_use,
+                reason = "the functions keep the shape of libdecaf"
+            )]
+            pub mod $name;
+            #[cfg(not(feature = "hazmat"))]
+            #[cfg_attr(not(test), expect(dead_code, reason = "the public interface is not written yet"))]
+            mod $name;
+        )*
+    };
+}
+
+hazmat_mod!(eddsa, elligator, field, point, scalar);

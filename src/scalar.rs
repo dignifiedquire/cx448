@@ -18,7 +18,7 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
 
 /// A limb.
 #[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
-pub(crate) type Word = u64;
+pub type Word = u64;
 
 /// Twice the width of a limb.
 #[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
@@ -30,7 +30,7 @@ type SignedDoubleWord = i128;
 
 /// A limb.
 #[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
-pub(crate) type Word = u32;
+pub type Word = u32;
 
 /// Twice the width of a limb.
 #[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
@@ -44,13 +44,13 @@ type SignedDoubleWord = i64;
 const WBITS: u32 = Word::BITS;
 
 /// The bits of the group order.
-pub(crate) const SCALAR_BITS: usize = 446;
+pub const SCALAR_BITS: usize = 446;
 
 /// The limbs of a scalar.
-pub(crate) const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
+pub const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
 
 /// The bytes of an encoded scalar.
-pub(crate) const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
+pub const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
 
 /// `-1 / q` modulo the limb.
 const MONTGOMERY_FACTOR: Word = 0x03bd_440f_ae91_8bc5_u64 as Word;
@@ -79,17 +79,17 @@ const SC_R2: Scalar = Scalar::literal([
 
 /// An integer modulo the group order, below it.
 #[derive(Clone, Copy, Debug)]
-pub(crate) struct Scalar(pub(crate) [Word; SCALAR_LIMBS]);
+pub struct Scalar(pub [Word; SCALAR_LIMBS]);
 
 impl Scalar {
     /// The multiplicative identity.
-    pub(crate) const ONE: Self = Self::literal([1, 0, 0, 0, 0, 0, 0]);
+    pub const ONE: Self = Self::literal([1, 0, 0, 0, 0, 0, 0]);
 
     /// The additive identity.
-    pub(crate) const ZERO: Self = Self([0; SCALAR_LIMBS]);
+    pub const ZERO: Self = Self([0; SCALAR_LIMBS]);
 
     /// Returns the scalar with the given limbs of 64 bits, in little-endian order.
-    pub(crate) const fn literal(limbs: [u64; 7]) -> Self {
+    pub const fn literal(limbs: [u64; 7]) -> Self {
         let mut out = [0; SCALAR_LIMBS];
         let per_limb = SCALAR_LIMBS / 7;
         let mut i = 0;
@@ -161,7 +161,7 @@ impl Scalar {
     }
 
     /// Returns `self * b`.
-    pub(crate) fn mul(&self, b: &Self) -> Self {
+    pub fn mul(&self, b: &Self) -> Self {
         let out = Self::sc_montmul(self, b);
         Self::sc_montmul(&out, &SC_R2)
     }
@@ -172,7 +172,7 @@ impl Scalar {
     }
 
     /// Returns `1 / self`, and whether `self` is nonzero.
-    pub(crate) fn invert(&self) -> (Self, Choice) {
+    pub fn invert(&self) -> (Self, Choice) {
         // Fermat's little theorem, sliding window.
         // Sliding window is fine here because the modulus isn't secret.
         const SCALAR_WINDOW_BITS: u32 = 3;
@@ -234,12 +234,12 @@ impl Scalar {
     }
 
     /// Returns `self - b`.
-    pub(crate) fn sub(&self, b: &Self) -> Self {
+    pub fn sub(&self, b: &Self) -> Self {
         Self::sc_subx(&self.0, b, &SC_P, 0)
     }
 
     /// Returns `self + b`.
-    pub(crate) fn add(&self, b: &Self) -> Self {
+    pub fn add(&self, b: &Self) -> Self {
         let mut out = [0; SCALAR_LIMBS];
         let mut chain: DoubleWord = 0;
         for i in 0..SCALAR_LIMBS {
@@ -251,7 +251,7 @@ impl Scalar {
     }
 
     /// Returns the scalar `w`.
-    pub(crate) fn set_unsigned(w: u64) -> Self {
+    pub fn set_unsigned(w: u64) -> Self {
         let mut w = w;
         let mut out = Self::ZERO;
         for limb in out.0.iter_mut().take(size_of::<u64>() / size_of::<Word>()) {
@@ -262,7 +262,7 @@ impl Scalar {
     }
 
     /// Returns whether `self` equals `b`.
-    pub(crate) fn eq(&self, b: &Self) -> Choice {
+    pub fn eq(&self, b: &Self) -> Choice {
         let mut diff: Word = 0;
         for i in 0..SCALAR_LIMBS {
             diff |= self.0[i] ^ b.0[i];
@@ -298,12 +298,12 @@ impl Scalar {
 
     /// Returns the scalar with the given little-endian bytes, reduced, and whether they were
     /// below the group order.
-    pub(crate) fn decode(ser: &[u8; SCALAR_SER_BYTES]) -> (Self, Choice) {
+    pub fn decode(ser: &[u8; SCALAR_SER_BYTES]) -> (Self, Choice) {
         Self::reduce_and_check_range(&Self::scalar_decode_short(ser))
     }
 
     /// Returns the scalar with the given little-endian bytes of any length, reduced.
-    pub(crate) fn decode_long(ser: &[u8]) -> Self {
+    pub fn decode_long(ser: &[u8]) -> Self {
         let mut chunks = ser.chunks(SCALAR_SER_BYTES).rev();
         let Some(top) = chunks.next() else {
             return Self::ZERO;
@@ -325,7 +325,7 @@ impl Scalar {
     }
 
     /// Returns the little-endian bytes of `self`.
-    pub(crate) fn encode(&self) -> [u8; SCALAR_SER_BYTES] {
+    pub fn encode(&self) -> [u8; SCALAR_SER_BYTES] {
         let mut ser = [0; SCALAR_SER_BYTES];
         for (chunk, limb) in ser.chunks_exact_mut(size_of::<Word>()).zip(self.0) {
             chunk.copy_from_slice(&limb.to_le_bytes());
@@ -334,14 +334,14 @@ impl Scalar {
     }
 
     /// Returns `b` if `pick_b` is set, and `a` otherwise.
-    pub(crate) fn cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
+    pub fn cond_sel(a: &Self, b: &Self, pick_b: Choice) -> Self {
         Self(core::array::from_fn(|i| {
             Word::conditional_select(&a.0[i], &b.0[i], pick_b)
         }))
     }
 
     /// Returns `self / 2`.
-    pub(crate) fn halve(&self) -> Self {
+    pub fn halve(&self) -> Self {
         let mask = (self.0[0] & 1).wrapping_neg();
         let mut out = [0; SCALAR_LIMBS];
         let mut chain: DoubleWord = 0;
