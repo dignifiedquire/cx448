@@ -16,6 +16,7 @@ subtle = { version = "2.6", default-features = false }
 
 [dev-dependencies]
 fiat-crypto = { version = "0.3", default-features = false }
+hex-literal = "1"
 num-bigint = "0.4"
 proptest = "1"
 

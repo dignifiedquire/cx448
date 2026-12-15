@@ -70,6 +70,11 @@ impl Scalar {
     /// The additive identity.
     pub(crate) const ZERO: Self = Self([0; SCALAR_LIMBS]);
 
+    /// Returns the scalar with the given limbs of 64 bits, in little-endian order.
+    pub(crate) const fn literal(limbs: [u64; 7]) -> Self {
+        Self(limbs)
+    }
+
     /// Returns `{extra, accum} - sub`, plus `p` if that is negative, for `extra` of at most one.
     fn sc_subx(accum: &[Word; SCALAR_LIMBS], sub: &Self, p: &Self, extra: Word) -> Self {
         let mut out = [0; SCALAR_LIMBS];

@@ -4,3 +4,5 @@ extend-exclude = ["research/"]
 [default.extend-words]
 # The signed carry of libdecaf.
 scarry = "scarry"
+# A projective Niels point of libdecaf.
+pn = "pn"

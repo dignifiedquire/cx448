@@ -26,6 +26,19 @@ impl FieldElement {
     /// The multiplicative identity.
     pub(crate) const ONE: Self = Self(limb56::ONE);
 
+    /// Unreduced additions an operand of a multiplication tolerates.
+    pub(crate) const HEADROOM: u32 = limb56::HEADROOM;
+
+    /// Returns the element with the given limbs of 56 bits, in little-endian order.
+    pub(crate) const fn literal(limbs: [u64; 8]) -> Self {
+        Self(limbs)
+    }
+
+    /// Returns `self` with the carries of its limbs propagated once.
+    pub(crate) fn weak_reduce(&self) -> Self {
+        Self(limb56::weak_reduce(&self.0))
+    }
+
     /// Returns the canonical representative.
     #[allow(
         clippy::cast_possible_truncation,
