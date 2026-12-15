@@ -7,7 +7,7 @@ use subtle::Choice;
 use hex_literal::hex;
 
 use super::{
-    DECAF_X448_BASE_POINT, Niels, Point, Precomputed, TWISTED_D,
+    DECAF_X448_BASE_POINT, ExtendedT, Identity, Niels, Point, Precomputed, TWISTED_D,
     decaf_ed448_convert_public_key_to_x448, decaf_x448, decaf_x448_derive_public_key,
     decaf_x448_generate_key, gf_batch_invert, tables,
 };
@@ -34,24 +34,22 @@ fn halved_niels(p: &Point) -> Niels {
     Niels {
         a: p.y.sub(&p.x).mul(&half),
         b: p.y.add(&p.x).mul(&half),
-        c: p.t.mulw(TWISTED_D),
+        c: p.t.mulw::<{ TWISTED_D }>(),
     }
 }
 
 /// Returns `p` with `z = 1`.
 fn affine(p: &Point) -> Point {
-    let (affine, _) = Point::point_decode(&p.point_encode(), Choice::from(1));
-    affine
+    Point::point_decode(&p.point_encode(), Identity::Allow).unwrap()
 }
 
-fn allow_identity() -> Choice {
-    Choice::from(1)
+fn allow_identity() -> Identity {
+    Identity::Allow
 }
 
 #[test]
 fn base_is_the_decoding_of_the_generator() {
-    let (base, is_valid) = Point::point_decode(&vectors::MULTIPLES[1], Choice::from(0));
-    assert!(bool::from(is_valid));
+    let base = Point::point_decode(&vectors::MULTIPLES[1], Identity::Reject).unwrap();
     assert!(bool::from(Point::BASE.point_valid()));
     assert!(bool::from(base.point_eq(&Point::BASE)));
     assert_eq!(Point::BASE.point_encode(), vectors::MULTIPLES[1]);
@@ -79,8 +77,7 @@ fn scalarmul_gives_the_multiples_of_the_generator() {
 #[test]
 fn decode_accepts_the_multiples_of_the_generator() {
     for encoding in vectors::MULTIPLES {
-        let (multiple, is_valid) = Point::point_decode(&encoding, allow_identity());
-        assert!(bool::from(is_valid));
+        let multiple = Point::point_decode(&encoding, allow_identity()).unwrap();
         assert!(bool::from(multiple.point_valid()));
         assert_eq!(multiple.point_encode(), encoding);
     }
@@ -89,17 +86,15 @@ fn decode_accepts_the_multiples_of_the_generator() {
 #[test]
 fn decode_rejects_the_invalid_encodings() {
     for encoding in vectors::INVALID {
-        let (_, is_valid) = Point::point_decode(&encoding, allow_identity());
-        assert!(!bool::from(is_valid));
+        assert!(bool::from(Point::point_decode(&encoding, allow_identity()).is_none()));
     }
 }
 
 #[test]
 fn decode_rejects_the_identity_on_request() {
-    let (_, is_valid) = Point::point_decode(&vectors::MULTIPLES[0], Choice::from(0));
-    assert!(!bool::from(is_valid));
-    let (identity, is_valid) = Point::point_decode(&vectors::MULTIPLES[0], allow_identity());
-    assert!(bool::from(is_valid));
+    let rejected = Point::point_decode(&vectors::MULTIPLES[0], Identity::Reject);
+    assert!(bool::from(rejected.is_none()));
+    let identity = Point::point_decode(&vectors::MULTIPLES[0], Identity::Allow).unwrap();
     assert!(bool::from(identity.point_eq(&Point::IDENTITY)));
 }
 
@@ -158,14 +153,10 @@ fn precomputed_scalarmul_gives_the_multiples_of_the_generator() {
 #[test]
 fn direct_scalarmul_replaces_an_invalid_base_by_the_generator() {
     let three = Scalar::set_unsigned(3);
-    let (scaled, is_valid) =
-        Point::direct_scalarmul(&vectors::MULTIPLES[2], &three, allow_identity());
-    assert!(bool::from(is_valid));
-    assert_eq!(scaled, vectors::MULTIPLES[6]);
-    let (scaled, is_valid) =
-        Point::direct_scalarmul(&vectors::INVALID[0], &three, allow_identity());
-    assert!(!bool::from(is_valid));
-    assert_eq!(scaled, vectors::MULTIPLES[3]);
+    let scaled = Point::direct_scalarmul(&vectors::MULTIPLES[2], &three, allow_identity());
+    assert_eq!(scaled.unwrap(), vectors::MULTIPLES[6]);
+    let scaled = Point::direct_scalarmul(&vectors::INVALID[0], &three, allow_identity());
+    assert!(bool::from(scaled.is_none()));
 }
 
 /// The encoding of the base point of RFC 8032, section 5.2.
@@ -183,8 +174,7 @@ fn eddsa_encoding_of_a_quarter_of_the_generator_is_the_base_point_of_rfc_8032() 
 
 #[test]
 fn eddsa_decoding_of_the_base_point_of_rfc_8032_is_the_generator() {
-    let (p, is_valid) = Point::point_decode_like_eddsa_and_mul_by_ratio(&EDDSA_BASE);
-    assert!(bool::from(is_valid));
+    let p = Point::point_decode_like_eddsa_and_mul_by_ratio(&EDDSA_BASE).unwrap();
     assert!(bool::from(p.point_valid()));
     assert!(bool::from(p.point_eq(&Point::BASE)));
 }
@@ -198,7 +188,7 @@ fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
         identity
     );
     assert!(!bool::from(
-        Point::point_decode_like_eddsa_and_mul_by_ratio(&identity).1
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&identity).is_some()
     ));
 
     let mut order_two = [0xff; 57];
@@ -206,14 +196,14 @@ fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
     order_two[28] = 0xfe;
     order_two[56] = 0;
     assert!(!bool::from(
-        Point::point_decode_like_eddsa_and_mul_by_ratio(&order_two).1
+        Point::point_decode_like_eddsa_and_mul_by_ratio(&order_two).is_some()
     ));
 }
 
 #[test]
 fn eddsa_decoding_rejects_bad_encodings() {
     let decode =
-        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(enc).1);
+        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(enc).is_some());
     let mut high_bits = EDDSA_BASE;
     high_bits[56] |= 0x01;
     assert!(!decode(&high_bits));
@@ -263,9 +253,7 @@ fn x448_matches_the_vectors_of_rfc_7748() {
         ),
     ];
     for (scalar, u, expected) in cases {
-        let (out, is_nonzero) = decaf_x448(&u, &scalar);
-        assert!(bool::from(is_nonzero));
-        assert_eq!(out, expected);
+        assert_eq!(decaf_x448(&u, &scalar).unwrap(), expected);
     }
 }
 
@@ -274,7 +262,7 @@ fn x448_iterates_as_in_rfc_7748() {
     let mut k = DECAF_X448_BASE_POINT;
     let mut u = DECAF_X448_BASE_POINT;
     for i in 1..=1000 {
-        let (out, _) = decaf_x448(&u, &k);
+        let out = decaf_x448(&u, &k).unwrap();
         u = k;
         k = out;
         if i == 1 {
@@ -320,18 +308,16 @@ fn x448_key_agreement_matches_rfc_7748() {
     );
     assert_eq!(decaf_x448_derive_public_key(&a), a_public);
     assert_eq!(decaf_x448_generate_key(&b), b_public);
-    assert_eq!(decaf_x448(&DECAF_X448_BASE_POINT, &a).0, a_public);
-    assert_eq!(decaf_x448(&b_public, &a).0, shared);
-    assert_eq!(decaf_x448(&a_public, &b).0, shared);
+    assert_eq!(decaf_x448(&DECAF_X448_BASE_POINT, &a).unwrap(), a_public);
+    assert_eq!(decaf_x448(&b_public, &a).unwrap(), shared);
+    assert_eq!(decaf_x448(&a_public, &b).unwrap(), shared);
 }
 
 #[test]
 fn x448_reports_a_zero_output() {
     let scalar = [0x42; 56];
     for low_order in [[0; 56], DECAF_X448_BASE_POINT.map(|b| b / 5)] {
-        let (out, is_nonzero) = decaf_x448(&low_order, &scalar);
-        assert!(!bool::from(is_nonzero));
-        assert_eq!(out, [0; 56]);
+        assert!(bool::from(decaf_x448(&low_order, &scalar).is_none()));
     }
 }
 
@@ -367,7 +353,9 @@ proptest! {
 
     #[test]
     fn encode_and_decode_round_trip(p in point()) {
-        let (decoded, is_valid) = Point::point_decode(&p.point_encode(), allow_identity());
+        let decoded = Point::point_decode(&p.point_encode(), allow_identity());
+    let is_valid = decoded.is_some();
+    let decoded = decoded.unwrap_or(Point::IDENTITY);
         prop_assert!(bool::from(is_valid));
         prop_assert!(bool::from(decoded.point_eq(&p)));
         prop_assert_eq!(decoded.point_encode(), p.point_encode());
@@ -415,22 +403,22 @@ proptest! {
         prop_assert_eq!(Point::niels_to_pt(&niels).point_encode(), p.point_encode());
 
         let (mut sum, mut difference) = (q, q);
-        sum.add_niels_to_pt(&niels, false);
-        difference.sub_niels_from_pt(&niels, false);
+        sum.add_niels_to_pt(&niels, ExtendedT::Compute);
+        difference.sub_niels_from_pt(&niels, ExtendedT::Compute);
         prop_assert!(bool::from(sum.point_valid() & difference.point_valid()));
         prop_assert_eq!(sum.point_encode(), q.point_add(&p).point_encode());
         prop_assert_eq!(difference.point_encode(), q.point_sub(&p).point_encode());
 
         let negated = niels.cond_neg_niels(Choice::from(1));
         let mut sum = q;
-        sum.add_niels_to_pt(&negated, false);
+        sum.add_niels_to_pt(&negated, ExtendedT::Compute);
         prop_assert_eq!(sum.point_encode(), q.point_sub(&p).point_encode());
 
         let pniels = p.pt_to_pniels();
         prop_assert_eq!(Point::pniels_to_pt(&pniels).point_encode(), p.point_encode());
         let (mut sum, mut difference) = (q, q);
-        sum.add_pniels_to_pt(&pniels, false);
-        difference.sub_pniels_from_pt(&pniels, false);
+        sum.add_pniels_to_pt(&pniels, ExtendedT::Compute);
+        difference.sub_pniels_from_pt(&pniels, ExtendedT::Compute);
         prop_assert!(bool::from(sum.point_valid() & difference.point_valid()));
         prop_assert_eq!(sum.point_encode(), q.point_add(&p).point_encode());
         prop_assert_eq!(difference.point_encode(), q.point_sub(&p).point_encode());
@@ -504,7 +492,9 @@ proptest! {
     fn eddsa_encoding_multiplies_by_four(p in point()) {
         prop_assume!(!bool::from(p.point_eq(&Point::IDENTITY)));
         let enc = p.point_mul_by_ratio_and_encode_like_eddsa();
-        let (decoded, is_valid) = Point::point_decode_like_eddsa_and_mul_by_ratio(&enc);
+        let decoded = Point::point_decode_like_eddsa_and_mul_by_ratio(&enc);
+    let is_valid = decoded.is_some();
+    let decoded = decoded.unwrap_or(Point::IDENTITY);
         prop_assert!(bool::from(is_valid));
         prop_assert!(bool::from(decoded.point_valid()));
         let four = Scalar::set_unsigned(4);
@@ -515,8 +505,7 @@ proptest! {
     fn x448_public_key_matches_the_ladder(bytes in prop::collection::vec(any::<u8>(), 56)) {
         let mut scalar = [0; 56];
         scalar.copy_from_slice(&bytes);
-        let (ladder, is_nonzero) = decaf_x448(&DECAF_X448_BASE_POINT, &scalar);
-        prop_assert!(bool::from(is_nonzero));
+        let ladder = decaf_x448(&DECAF_X448_BASE_POINT, &scalar).unwrap();
         prop_assert_eq!(decaf_x448_derive_public_key(&scalar), ladder);
     }
 
@@ -526,7 +515,7 @@ proptest! {
         ka.copy_from_slice(&a);
         kb.copy_from_slice(&b);
         let (pa, pb) = (decaf_x448_derive_public_key(&ka), decaf_x448_derive_public_key(&kb));
-        prop_assert_eq!(decaf_x448(&pb, &ka).0, decaf_x448(&pa, &kb).0);
+        prop_assert_eq!(decaf_x448(&pb, &ka).unwrap(), decaf_x448(&pa, &kb).unwrap());
     }
 
     #[test]

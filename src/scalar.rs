@@ -14,7 +14,7 @@
     reason = "the word arithmetic keeps the low word of a chain, and the width of a word depends on the target"
 )]
 
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 /// A limb.
 #[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
@@ -79,7 +79,20 @@ const SC_R2: Scalar = Scalar::literal([
 
 /// An integer modulo the group order, below it.
 #[derive(Clone, Copy, Debug)]
-pub struct Scalar(pub [Word; SCALAR_LIMBS]);
+pub struct Scalar([Word; SCALAR_LIMBS]);
+
+/// A scalar prepared for a signed window or comb: `(scalar + adjustment) / 2`.
+///
+/// Its digits are read as signed, so a multiplication must never read a plain [`Scalar`].
+#[derive(Clone, Copy, Debug)]
+pub struct RecodedScalar(Scalar);
+
+impl RecodedScalar {
+    /// Returns the limbs, in little-endian order.
+    pub fn limbs(&self) -> &[Word; SCALAR_LIMBS] {
+        &self.0.0
+    }
+}
 
 impl Scalar {
     /// The multiplicative identity.
@@ -171,8 +184,18 @@ impl Scalar {
         Self::sc_montmul(a, a)
     }
 
-    /// Returns `1 / self`, and whether `self` is nonzero.
-    pub fn invert(&self) -> (Self, Choice) {
+    /// Returns the limbs, in little-endian order.
+    pub fn limbs(&self) -> &[Word; SCALAR_LIMBS] {
+        &self.0
+    }
+
+    /// Returns `(self + adjustment) / 2`, whose signed digits a multiplication reads.
+    pub fn recode(&self, adjustment: &Self) -> RecodedScalar {
+        RecodedScalar(self.add(adjustment).halve())
+    }
+
+    /// Returns `1 / self`, or none for zero.
+    pub fn invert(&self) -> CtOption<Self> {
         // Fermat's little theorem, sliding window.
         // Sliding window is fine here because the modulus isn't secret.
         const SCALAR_WINDOW_BITS: u32 = 3;
@@ -230,7 +253,7 @@ impl Scalar {
 
         // Demontgomerize
         let out = Self::sc_montmul(&out, &Self::ONE);
-        (out, !out.eq(&Self::ZERO))
+        CtOption::new(out, !out.eq(&Self::ZERO))
     }
 
     /// Returns `self - b`.
@@ -296,10 +319,17 @@ impl Scalar {
         (s, !(accum as Word).ct_eq(&0))
     }
 
-    /// Returns the scalar with the given little-endian bytes, reduced, and whether they were
-    /// below the group order.
-    pub fn decode(ser: &[u8; SCALAR_SER_BYTES]) -> (Self, Choice) {
-        Self::reduce_and_check_range(&Self::scalar_decode_short(ser))
+    /// Returns the scalar with the given little-endian bytes, or none if they are not below
+    /// the group order.
+    pub fn decode(ser: &[u8; SCALAR_SER_BYTES]) -> CtOption<Self> {
+        let (s, is_canonical) = Self::reduce_and_check_range(&Self::scalar_decode_short(ser));
+        CtOption::new(s, is_canonical)
+    }
+
+    /// Returns the scalar with the given little-endian bytes, reduced.
+    pub fn decode_reduce(ser: &[u8; SCALAR_SER_BYTES]) -> Self {
+        let (s, _) = Self::reduce_and_check_range(&Self::scalar_decode_short(ser));
+        s
     }
 
     /// Returns the scalar with the given little-endian bytes of any length, reduced.
@@ -358,6 +388,18 @@ impl Scalar {
         }
         out[SCALAR_LIMBS - 1] = out[SCALAR_LIMBS - 1] >> 1 | (chain << (WBITS - 1)) as Word;
         Self(out)
+    }
+}
+
+impl Default for Scalar {
+    fn default() -> Self {
+        Self::ZERO
+    }
+}
+
+impl ConditionallySelectable for Scalar {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self::cond_sel(a, b, choice)
     }
 }
 

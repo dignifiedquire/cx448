@@ -5,7 +5,7 @@ extern crate std;
 use serde::Deserialize;
 use std::{fs::File, vec::Vec};
 
-use super::super::{Error, Mode, decaf_ed448_verify};
+use super::super::{Mode, decaf_ed448_verify};
 
 #[derive(Deserialize)]
 struct TestFile {
@@ -64,15 +64,11 @@ fn verify_agrees_with_wycheproof() {
         let public_key = <[u8; 57]>::try_from(group.public_key.pk.as_slice()).unwrap();
         for test in &group.tests {
             count += 1;
-            let result = match <[u8; 114]>::try_from(test.sig.as_slice()) {
-                Ok(signature) => decaf_ed448_verify(&signature, &public_key, &test.msg, Mode::Ed448, b""),
-                Err(_) => Err(Error),
-            };
-            let expected = match test.result {
-                ExpectedResult::Valid => Ok(()),
-                ExpectedResult::Invalid => Err(Error),
-            };
-            assert_eq!(result, expected, "tcId {}", test.id);
+            let is_valid = <[u8; 114]>::try_from(test.sig.as_slice()).is_ok_and(|signature| {
+                decaf_ed448_verify(&signature, &public_key, &test.msg, Mode::Ed448, b"").is_ok()
+            });
+            let expected = test.result == ExpectedResult::Valid;
+            assert_eq!(is_valid, expected, "tcId {}", test.id);
         }
     }
     assert_eq!(count, file.number_of_tests);

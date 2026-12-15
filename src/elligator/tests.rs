@@ -2,6 +2,7 @@ mod vectors;
 
 use proptest::prelude::*;
 
+use super::Hint;
 use crate::{
     point::Point,
     scalar::{SCALAR_SER_BYTES, Scalar},
@@ -53,9 +54,10 @@ fn invert_elligator_nonuniform_finds_the_preimages_of_the_identity() {
     for ser in [[0; 56], one, minus_one] {
         let p = Point::point_from_hash_nonuniform(&ser);
         assert!(bool::from(p.point_eq(&Point::IDENTITY)));
-        let is_recovered = (0..8u32).any(|hint| {
-            let (recovered, is_found) = Point::IDENTITY.invert_elligator_nonuniform(hint);
-            bool::from(is_found) && recovered == ser
+        let is_recovered = Hint::ALL.iter().any(|hint| {
+            let recovered: Option<[u8; 56]> =
+                Point::IDENTITY.invert_elligator_nonuniform(*hint).into();
+            recovered == Some(ser)
         });
         assert!(is_recovered);
     }
@@ -68,7 +70,7 @@ proptest! {
     fn from_hash_nonuniform_gives_a_valid_point_and_ignores_the_sign(ser in bytes56()) {
         let p = Point::point_from_hash_nonuniform(&ser);
         prop_assert!(bool::from(p.point_valid()));
-        let (r0, _) = crate::field::FieldElement::deserialize(&ser, 0);
+        let r0 = crate::field::FieldElement::deserialize_reduce(&ser);
         let negated = crate::field::FieldElement::ZERO.sub(&r0).serialize();
         let q = Point::point_from_hash_nonuniform(&negated);
         prop_assert_eq!(p.point_encode(), q.point_encode());
@@ -78,15 +80,12 @@ proptest! {
     fn invert_elligator_nonuniform_gives_preimages(p in point()) {
         let mut found = 0;
         let mut seen = [[0u8; 56]; 8];
-        for hint in 0..8u32 {
-            let (recovered, is_found) = p.invert_elligator_nonuniform(hint);
-            let (same, is_same_found) = p.invert_elligator_nonuniform(hint | 8);
-            prop_assert_eq!(bool::from(is_found), bool::from(is_same_found));
-            prop_assert_eq!(recovered, same);
-            if bool::from(is_found) {
+        for hint in Hint::ALL {
+            let recovered: Option<[u8; 56]> = p.invert_elligator_nonuniform(hint).into();
+            if let Some(recovered) = recovered {
                 let q = Point::point_from_hash_nonuniform(&recovered);
-                prop_assert_eq!(q.point_encode(), p.point_encode(), "hint {}", hint);
-                prop_assert!(!seen[..found].contains(&recovered), "hint {}", hint);
+                prop_assert_eq!(q.point_encode(), p.point_encode(), "hint {:?}", hint);
+                prop_assert!(!seen[..found].contains(&recovered), "hint {:?}", hint);
                 seen[found] = recovered;
                 found += 1;
             }
@@ -95,26 +94,27 @@ proptest! {
 
     #[test]
     fn nonuniform_inputs_are_found_by_some_hint(ser in bytes56()) {
-        let (r0, _) = crate::field::FieldElement::deserialize(&ser, 0);
+        let r0 = crate::field::FieldElement::deserialize_reduce(&ser);
         let canonical = r0.serialize();
         let p = Point::point_from_hash_nonuniform(&canonical);
-        let is_recovered = (0..16u32).any(|hint| {
-            let (recovered, is_found) = p.invert_elligator_nonuniform(hint);
-            bool::from(is_found) && recovered == canonical
+        let is_recovered = Hint::ALL.iter().any(|hint| {
+            let recovered: Option<[u8; 56]> = p.invert_elligator_nonuniform(*hint).into();
+            recovered == Some(canonical)
         });
         prop_assert!(is_recovered);
     }
 
     #[test]
     fn invert_elligator_uniform_gives_preimages(p in point(), second_half in bytes56()) {
-        for hint in 0..16u32 {
-            let (first_half, is_found) = p.invert_elligator_uniform(&second_half, hint);
-            if bool::from(is_found) {
+        for hint in Hint::ALL {
+            let first_half: Option<[u8; 56]> =
+                p.invert_elligator_uniform(&second_half, hint).into();
+            if let Some(first_half) = first_half {
                 let mut hashed_data = [0; 112];
                 hashed_data[..56].copy_from_slice(&first_half);
                 hashed_data[56..].copy_from_slice(&second_half);
                 let q = Point::point_from_hash_uniform(&hashed_data);
-                prop_assert_eq!(q.point_encode(), p.point_encode(), "hint {}", hint);
+                prop_assert_eq!(q.point_encode(), p.point_encode(), "hint {:?}", hint);
             }
         }
     }

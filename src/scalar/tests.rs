@@ -41,7 +41,7 @@ fn bytes() -> impl Strategy<Value = [u8; SCALAR_SER_BYTES]> {
 }
 
 fn scalar() -> impl Strategy<Value = Scalar> {
-    bytes().prop_map(|bytes| Scalar::decode(&bytes).0)
+    bytes().prop_map(|bytes| Scalar::decode_reduce(&bytes))
 }
 
 #[test]
@@ -64,9 +64,12 @@ proptest! {
     #[test]
     fn decode_reduces_and_reports_canonical_bytes(bytes in bytes()) {
         let n = BigUint::from_bytes_le(&bytes);
-        let (s, is_canonical) = Scalar::decode(&bytes);
-        prop_assert_eq!(value(&s), &n % order());
-        prop_assert_eq!(bool::from(is_canonical), n < order());
+        prop_assert_eq!(value(&Scalar::decode_reduce(&bytes)), &n % order());
+        let canonical: Option<Scalar> = Scalar::decode(&bytes).into();
+        prop_assert_eq!(canonical.is_some(), n < order());
+        if let Some(s) = canonical {
+            prop_assert_eq!(value(&s), n);
+        }
     }
 
     #[test]
@@ -117,10 +120,10 @@ proptest! {
 
     #[test]
     fn invert_gives_the_multiplicative_inverse(a in scalar()) {
-        let (inverse, is_nonzero) = a.invert();
-        let is_zero = bool::from(a.eq(&Scalar::ZERO));
-        prop_assert_eq!(bool::from(is_nonzero), !is_zero);
-        let expected = if is_zero { Scalar::ZERO } else { Scalar::ONE };
-        prop_assert_eq!(a.mul(&inverse).0, expected.0);
+        let inverse: Option<Scalar> = a.invert().into();
+        prop_assert_eq!(inverse.is_none(), bool::from(a.eq(&Scalar::ZERO)));
+        if let Some(inverse) = inverse {
+            prop_assert_eq!(a.mul(&inverse).encode(), Scalar::ONE.encode());
+        }
     }
 }

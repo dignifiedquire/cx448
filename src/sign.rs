@@ -1,8 +1,7 @@
 //! Ed448 keys and signatures of RFC 8032.
 
 use core::{
-    error::Error,
-    fmt::{self, Display, Formatter},
+    fmt::{self, Formatter},
     hash::{Hash, Hasher},
 };
 
@@ -10,7 +9,10 @@ use shake::Shake256;
 use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
-    eddsa::{EDDSA_PREHASH_BYTES, Keypair, Mode, decaf_ed448_verify, decaf_ed448_verify_prehash},
+    eddsa::{
+        EDDSA_PREHASH_BYTES, Keypair, Mode, SigningError, decaf_ed448_verify,
+        decaf_ed448_verify_prehash,
+    },
     point::Point,
 };
 
@@ -25,38 +27,6 @@ pub type PointBytes = [u8; 57];
 
 /// The bytes of an Ed448 signature.
 pub type SignatureBytes = [u8; 114];
-
-/// The reasons signing or verification fails.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum SigningError {
-    /// The context is longer than 255 bytes.
-    PrehashedContextLength,
-    /// The bytes do not encode a public key.
-    InvalidPublicKeyBytes,
-    /// The second half of the signature is not a reduced scalar.
-    InvalidSignatureSComponent,
-    /// The first half of the signature does not encode a point.
-    InvalidSignatureRComponent,
-    /// The signature does not have 114 bytes.
-    InvalidSignatureLength,
-    /// The signature does not belong to the message and the key.
-    Verify,
-}
-
-impl Display for SigningError {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::PrehashedContextLength => "prehashed context length is invalid",
-            Self::InvalidPublicKeyBytes => "public key bytes are invalid",
-            Self::InvalidSignatureSComponent => "signature S component is invalid",
-            Self::InvalidSignatureRComponent => "signature R component is invalid",
-            Self::InvalidSignatureLength => "signature length is invalid",
-            Self::Verify => "signature verification failed",
-        })
-    }
-}
-
-impl Error for SigningError {}
 
 /// An Ed448 signature.
 #[derive(Clone, Copy, Eq, PartialEq)]
@@ -168,7 +138,6 @@ impl SigningKey {
         self.keypair
             .decaf_ed448_keypair_sign(message, Mode::Ed448, context)
             .map(Signature)
-            .map_err(|_| SigningError::PrehashedContextLength)
     }
 
     /// Returns the signature of the message that `prehash` has absorbed, with `context`, the
@@ -185,7 +154,6 @@ impl SigningKey {
         self.keypair
             .decaf_ed448_keypair_sign_prehash(prehash, context)
             .map(Signature)
-            .map_err(|_| SigningError::PrehashedContextLength)
     }
 
     /// Returns the signature of a message whose 64 bytes of SHAKE256 output are
@@ -202,7 +170,6 @@ impl SigningKey {
         self.keypair
             .decaf_ed448_keypair_sign(prehashed_message, Mode::Ed448ph, context)
             .map(Signature)
-            .map_err(|_| SigningError::PrehashedContextLength)
     }
 }
 
@@ -282,8 +249,8 @@ impl VerifyingKey {
     ///
     /// If the bytes do not encode a point of the curve.
     pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SigningError> {
-        let (_, is_valid) = Point::point_decode_like_eddsa_and_mul_by_ratio(bytes);
-        if bool::from(is_valid) {
+        let point = Point::point_decode_like_eddsa_and_mul_by_ratio(bytes);
+        if bool::from(point.is_some()) {
             Ok(Self(*bytes))
         } else {
             Err(SigningError::InvalidPublicKeyBytes)
@@ -327,7 +294,6 @@ impl VerifyingKey {
         message: &[u8],
     ) -> Result<(), SigningError> {
         decaf_ed448_verify(&signature.0, &self.0, message, Mode::Ed448, context)
-            .map_err(|_| SigningError::Verify)
     }
 
     /// Verifies `signature` on the message that `prehash` has absorbed, with `context`, the
@@ -345,7 +311,6 @@ impl VerifyingKey {
         prehash: &Shake256,
     ) -> Result<(), SigningError> {
         decaf_ed448_verify_prehash(&signature.0, &self.0, prehash, context)
-            .map_err(|_| SigningError::Verify)
     }
 
     /// Verifies `signature` on a message whose 64 bytes of SHAKE256 output are
@@ -369,7 +334,6 @@ impl VerifyingKey {
             Mode::Ed448ph,
             context,
         )
-        .map_err(|_| SigningError::Verify)
     }
 }
 

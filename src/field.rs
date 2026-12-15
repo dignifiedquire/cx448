@@ -8,7 +8,7 @@ mod limb28;
 #[cfg(not(any(target_pointer_width = "32", cx448_bits = "32")))]
 mod limb56;
 
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 #[cfg(any(target_pointer_width = "32", cx448_bits = "32"))]
 use limb28 as limbs;
@@ -134,10 +134,11 @@ impl FieldElement {
         Self(limbs::mulw_unsigned(&self.0, w))
     }
 
-    /// Returns `self * w`. The time depends on the sign of `w`.
-    pub fn mulw(&self, w: i32) -> Self {
-        let c = self.mulw_unsigned(w.unsigned_abs());
-        if w > 0 { c } else { Self::ZERO.sub(&c) }
+    /// Returns `self * W`. `W` is a constant, so that its sign decides the code and not the
+    /// time.
+    pub fn mulw<const W: i32>(&self) -> Self {
+        let c = self.mulw_unsigned(W.unsigned_abs());
+        if W > 0 { c } else { Self::ZERO.sub(&c) }
     }
 
     /// Returns `a` with `a^2 * self = 1`, and whether such an `a` exists.
@@ -251,31 +252,36 @@ impl FieldElement {
         serial
     }
 
-    /// Returns the element with the given little-endian bytes, and whether they are below `p`.
-    ///
-    /// The bits of `hi_nmask` are cleared from the last byte first.
+    /// Returns the element with the given little-endian bytes, or none if they are not below
+    /// `p`.
+    pub fn deserialize(serial: &[u8; SER_BYTES]) -> CtOption<Self> {
+        let (x, is_canonical) = Self::deserialize_with_flag(serial);
+        CtOption::new(x, is_canonical)
+    }
+
+    /// Returns the element with the given little-endian bytes, reduced modulo `p`.
+    pub fn deserialize_reduce(serial: &[u8; SER_BYTES]) -> Self {
+        let (x, _) = Self::deserialize_with_flag(serial);
+        x
+    }
+
     #[allow(
         clippy::cast_possible_truncation,
         clippy::cast_possible_wrap,
         clippy::cast_sign_loss,
         reason = "the masks keep the low bits, and the carry is 0 or -1"
     )]
-    pub fn deserialize(serial: &[u8; SER_BYTES], hi_nmask: u8) -> (Self, Choice) {
+    fn deserialize_with_flag(serial: &[u8; SER_BYTES]) -> (Self, Choice) {
         let mut x = limbs::ZERO;
-        let mut bytes = serial.iter().enumerate();
+        let mut bytes = serial.iter();
         let mut fill = 0;
         let mut buffer: DoubleWord = 0;
         let mut scarry: SignedDoubleWord = 0;
         let last = x.len() - 1;
         for (i, (limb, modulus)) in x.iter_mut().zip(MODULUS).enumerate() {
             while fill < LIMB_BITS {
-                let Some((j, sj)) = bytes.next() else { break };
-                let sj = if j == SER_BYTES - 1 {
-                    sj & !hi_nmask
-                } else {
-                    *sj
-                };
-                buffer |= DoubleWord::from(sj) << fill;
+                let Some(sj) = bytes.next() else { break };
+                buffer |= DoubleWord::from(*sj) << fill;
                 fill += 8;
             }
             *limb = if i < last {
@@ -290,6 +296,12 @@ impl FieldElement {
         }
         let succ = (buffer as Word).ct_eq(&0) & !(scarry as Word).ct_eq(&0);
         (Self(x), succ)
+    }
+}
+
+impl Default for FieldElement {
+    fn default() -> Self {
+        Self::ZERO
     }
 }
 

@@ -41,8 +41,7 @@ macro_rules! scalar_type {
             /// Returns `1 / self`, or none for zero.
             #[must_use]
             pub fn invert(&self) -> CtOption<Self> {
-                let (inverse, is_nonzero) = self.0.invert();
-                CtOption::new(Self(inverse), is_nonzero)
+                self.0.invert().map(Self)
             }
 
             /// Returns `self / 2`.
@@ -255,7 +254,7 @@ impl DecafScalar {
     /// Returns the scalar with the given little-endian bytes, reduced.
     #[must_use]
     pub fn from_bytes_mod_order(bytes: &DecafScalarBytes) -> Self {
-        Self(Scalar::decode(bytes).0)
+        Self(Scalar::decode_reduce(bytes))
     }
 
     /// Returns the scalar with the given little-endian bytes, reduced.
@@ -268,8 +267,7 @@ impl DecafScalar {
     /// the group order.
     #[must_use]
     pub fn from_canonical_bytes(bytes: &DecafScalarBytes) -> CtOption<Self> {
-        let (scalar, is_canonical) = Scalar::decode(bytes);
-        CtOption::new(Self(scalar), is_canonical)
+        Scalar::decode(bytes).map(Self)
     }
 
     /// Returns the little-endian bytes of the scalar.
@@ -297,9 +295,8 @@ impl EdwardsScalar {
     #[must_use]
     pub fn from_canonical_bytes(bytes: &crate::EdwardsScalarBytes) -> CtOption<Self> {
         let (low, top) = bytes.split_first_chunk::<56>().unwrap_or((&[0; 56], &[]));
-        let (scalar, is_canonical) = Scalar::decode(low);
         let is_top_zero = top.iter().fold(0, |acc, byte| acc | byte).ct_eq(&0);
-        CtOption::new(Self(scalar), is_canonical & is_top_zero)
+        Scalar::decode(low).and_then(|scalar| CtOption::new(Self(scalar), is_top_zero))
     }
 
     /// Returns the little-endian bytes of the scalar, with a last byte of zero as in RFC 8032.

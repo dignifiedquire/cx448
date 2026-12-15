@@ -73,13 +73,13 @@ fn x448_agrees_with_wycheproof() {
         };
         assert_ne!(test.result, ExpectedResult::Invalid, "tcId {}", test.id);
 
-        let (shared, is_nonzero) = decaf_x448(&public, &private);
-        assert_eq!(shared.as_slice(), test.shared, "tcId {}", test.id);
+        let shared: Option<[u8; 56]> = decaf_x448(&public, &private).into();
         assert_eq!(
-            bool::from(is_nonzero),
-            !test.flags.contains(&Flag::ZeroSharedSecret),
+            shared.is_none(),
+            test.flags.contains(&Flag::ZeroSharedSecret),
             "tcId {}",
             test.id
         );
+        assert_eq!(shared.unwrap_or([0; 56]).as_slice(), test.shared, "tcId {}", test.id);
     }
 }

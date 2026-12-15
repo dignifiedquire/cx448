@@ -16,7 +16,7 @@ pub const X448_BASEPOINT_BYTES: [u8; 56] = DECAF_X448_BASE_POINT;
 ///
 /// Those points are `(0, 0)` and the two with `u = 1` and `u = -1`.
 fn is_low_order(u: &[u8; 56]) -> Choice {
-    let (u, _) = FieldElement::deserialize(u, 0);
+    let u = FieldElement::deserialize_reduce(u);
     let minus_one = FieldElement::ZERO.sub(&FieldElement::ONE);
     u.eq(&FieldElement::ZERO) | u.eq(&FieldElement::ONE) | u.eq(&minus_one)
 }
@@ -33,8 +33,7 @@ pub fn x448(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> Option<[u8; 56]> {
 /// `point_bytes`, which is all zero if that point has low order.
 #[must_use]
 pub fn x448_unchecked(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> [u8; 56] {
-    let (shared, _) = decaf_x448(&point_bytes, &scalar_bytes);
-    shared
+    Option::from(decaf_x448(&point_bytes, &scalar_bytes)).unwrap_or([0; 56])
 }
 
 /// The u-coordinate of a point on Curve448.

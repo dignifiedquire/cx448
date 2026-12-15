@@ -136,14 +136,14 @@ proptest! {
     #[test]
     fn bytes_round_trip_to_the_canonical_representative(bytes in bytes()) {
         prop_assert_eq!(
-            FieldElement::deserialize(&bytes, 0).0.serialize(),
+            FieldElement::deserialize_reduce(&bytes).serialize(),
             Reference::from_bytes(&bytes).to_bytes()
         );
     }
 
     #[test]
     fn deserialize_reports_canonical_bytes(bytes in bytes()) {
-        let (_, is_canonical) = FieldElement::deserialize(&bytes, 0);
+        let is_canonical = FieldElement::deserialize(&bytes).is_some();
         prop_assert_eq!(
             bool::from(is_canonical),
             Reference::from_bytes(&bytes).to_bytes() == bytes
@@ -209,7 +209,7 @@ proptest! {
 
     #[test]
     fn eq_ignores_the_representation(a in limbs(56)) {
-        let (canonical, _) = FieldElement::deserialize(&FieldElement::literal(a).serialize(), 0);
+        let canonical = FieldElement::deserialize_reduce(&FieldElement::literal(a).serialize());
         prop_assert!(bool::from(FieldElement::literal(a).eq(&canonical)));
         let other = canonical.add(&FieldElement::ONE);
         prop_assert!(!bool::from(FieldElement::literal(a).eq(&other)));
@@ -237,7 +237,7 @@ proptest! {
 
     #[test]
     fn invert_gives_the_multiplicative_inverse(bytes in bytes()) {
-        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        let a = FieldElement::deserialize_reduce(&bytes);
         let is_zero = bool::from(a.eq(&FieldElement::ZERO));
         let expected = if is_zero { FieldElement::ZERO } else { FieldElement::ONE };
         prop_assert_eq!(a.mul(&a.invert()).serialize(), expected.serialize());
@@ -245,7 +245,7 @@ proptest! {
 
     #[test]
     fn isr_inverts_the_root_of_a_square(bytes in bytes()) {
-        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        let a = FieldElement::deserialize_reduce(&bytes);
         let is_zero = bool::from(a.eq(&FieldElement::ZERO));
         let square = a.sqr();
         let (root, is_square) = square.isr();
@@ -256,7 +256,7 @@ proptest! {
 
     #[test]
     fn isr_reports_a_non_square(bytes in bytes()) {
-        let (a, _) = FieldElement::deserialize(&bytes, 0);
+        let a = FieldElement::deserialize_reduce(&bytes);
         prop_assume!(!bool::from(a.eq(&FieldElement::ZERO)));
         let non_square = a.sqr().mul_qnr();
         let (root, is_square) = non_square.isr();
@@ -268,10 +268,15 @@ proptest! {
     }
 
     #[test]
-    fn mulw_follows_the_sign(a in limbs(56), w in -(1i32 << 28) + 1..1 << 28) {
-        let positive = FieldElement::literal(a).mulw_unsigned(w.unsigned_abs());
-        let expected = if w > 0 { positive } else { FieldElement::ZERO.sub(&positive) };
-        prop_assert_eq!(FieldElement::literal(a).mulw(w).serialize(), expected.serialize());
+    fn mulw_follows_the_sign(a in limbs(56)) {
+        let a = FieldElement::literal(a);
+        let positive = a.mulw_unsigned(39081);
+        prop_assert_eq!(a.mulw::<39081>().serialize(), positive.serialize());
+        prop_assert_eq!(
+            a.mulw::<{ -39081 }>().serialize(),
+            FieldElement::ZERO.sub(&positive).serialize()
+        );
+        prop_assert_eq!(a.mulw::<0>().serialize(), [0; 56]);
     }
 
     #[test]
@@ -290,23 +295,11 @@ proptest! {
 fn deserialize_accepts_only_values_below_the_modulus() {
     let mut below = MODULUS;
     below[0] = 0xfe;
-    let (zero, is_canonical) = FieldElement::deserialize(&MODULUS, 0);
-    assert!(!bool::from(is_canonical));
-    assert_eq!(zero.serialize(), [0; 56]);
-    assert!(bool::from(FieldElement::deserialize(&below, 0).1));
-    assert!(!bool::from(FieldElement::deserialize(&[0xff; 56], 0).1));
-    assert!(bool::from(FieldElement::deserialize(&[0; 56], 0).1));
-}
-
-#[test]
-fn deserialize_clears_the_masked_high_bits() {
-    let mut bytes = [0; 56];
-    bytes[55] = 0x80;
-    let (with_bit, _) = FieldElement::deserialize(&bytes, 0);
-    let (without_bit, is_canonical) = FieldElement::deserialize(&bytes, 0x80);
-    assert_eq!(with_bit.serialize(), bytes);
-    assert_eq!(without_bit.serialize(), [0; 56]);
-    assert!(bool::from(is_canonical));
+    assert!(bool::from(FieldElement::deserialize(&MODULUS).is_none()));
+    assert_eq!(FieldElement::deserialize_reduce(&MODULUS).serialize(), [0; 56]);
+    assert_eq!(FieldElement::deserialize(&below).unwrap().serialize(), below);
+    assert!(bool::from(FieldElement::deserialize(&[0xff; 56]).is_none()));
+    assert!(bool::from(FieldElement::deserialize(&[0; 56]).is_some()));
 }
 
 #[test]
@@ -314,7 +307,7 @@ fn values_above_the_modulus_reduce() {
     let mut expected = [0; 56];
     expected[28] = 1;
     assert_eq!(
-        FieldElement::deserialize(&[0xff; 56], 0).0.serialize(),
+        FieldElement::deserialize_reduce(&[0xff; 56]).serialize(),
         expected
     );
 }
@@ -322,7 +315,7 @@ fn values_above_the_modulus_reduce() {
 #[test]
 fn lobit_reads_the_canonical_representative() {
     assert!(!bool::from(
-        FieldElement::deserialize(&MODULUS, 0).0.lobit()
+        FieldElement::deserialize_reduce(&MODULUS).lobit()
     ));
     assert!(bool::from(FieldElement::ONE.lobit()));
     assert!(!bool::from(

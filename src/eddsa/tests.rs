@@ -5,14 +5,14 @@ use proptest::prelude::*;
 use shake::digest::Update;
 
 use super::{
-    Error, Keypair, Mode, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
+    Keypair, Mode, SigningError, decaf_ed448_convert_private_key_to_x448, decaf_ed448_derive_public_key,
     decaf_ed448_prehash_init, decaf_ed448_sign, decaf_ed448_sign_prehash, decaf_ed448_verify,
     decaf_ed448_verify_prehash,
 };
 use crate::point::{decaf_ed448_convert_public_key_to_x448, decaf_x448_derive_public_key};
 use vectors::{VECTORS, Vector};
 
-fn sign(v: &Vector) -> Result<[u8; 114], Error> {
+fn sign(v: &Vector) -> Result<[u8; 114], SigningError> {
     if v.prehashed {
         let mut hash = decaf_ed448_prehash_init();
         hash.update(v.message);
@@ -28,7 +28,7 @@ fn verify(
     public_key: &[u8; 57],
     message: &[u8],
     context: &[u8],
-) -> Result<(), Error> {
+) -> Result<(), SigningError> {
     if v.prehashed {
         let mut hash = decaf_ed448_prehash_init();
         hash.update(message);
@@ -98,9 +98,8 @@ fn verify_rejects_every_single_bit_change_of_a_signature() {
     for bit in 0..114 * 8 {
         let mut signature = v.signature;
         signature[bit / 8] ^= 1 << (bit % 8);
-        assert_eq!(
-            verify(v, &signature, &v.public_key, v.message, v.context),
-            Err(Error),
+        assert!(
+            verify(v, &signature, &v.public_key, v.message, v.context).is_err(),
             "bit {bit}"
         );
     }
@@ -115,17 +114,17 @@ fn verify_rejects_a_changed_message_context_key_or_mode() {
         let changed = &message[..v.message.len().max(1)];
         assert_eq!(
             verify(v, &v.signature, &v.public_key, changed, v.context),
-            Err(Error)
+            Err(SigningError::Verify)
         );
         assert_eq!(
             verify(v, &v.signature, &v.public_key, v.message, b"other"),
-            Err(Error)
+            Err(SigningError::Verify)
         );
         let other_key = VECTORS[0].public_key;
         if other_key != v.public_key {
             assert_eq!(
                 verify(v, &v.signature, &other_key, v.message, v.context),
-                Err(Error)
+                Err(SigningError::Verify)
             );
         }
     }
@@ -138,7 +137,7 @@ fn verify_rejects_a_changed_message_context_key_or_mode() {
             Mode::Ed448ph,
             plain.context
         ),
-        Err(Error)
+        Err(SigningError::Verify)
     );
     assert_eq!(
         verify(
@@ -148,7 +147,7 @@ fn verify_rejects_a_changed_message_context_key_or_mode() {
             prehashed.message,
             prehashed.context
         ),
-        Err(Error)
+        Err(SigningError::Verify)
     );
 }
 
@@ -166,7 +165,7 @@ fn verify_rejects_a_response_that_is_not_reduced() {
     assert_eq!(carry, 0);
     assert_eq!(
         verify(v, &signature, &v.public_key, v.message, v.context),
-        Err(Error)
+        Err(SigningError::InvalidSignatureSComponent)
     );
 }
 
@@ -190,7 +189,7 @@ fn verify_rejects_a_nonce_point_of_the_identity() {
 
     assert_eq!(
         verify(v, &signature, &v.public_key, v.message, v.context),
-        Err(Error)
+        Err(SigningError::InvalidSignatureRComponent)
     );
 }
 
@@ -205,7 +204,7 @@ fn a_context_of_one_byte_is_part_of_the_signature() {
     );
     assert_eq!(
         decaf_ed448_verify(&with_context, &v.public_key, v.message, Mode::Ed448, b"b"),
-        Err(Error)
+        Err(SigningError::Verify)
     );
 }
 
@@ -214,12 +213,12 @@ fn sign_rejects_a_public_key_of_another_private_key() {
     let (v, other) = (&VECTORS[0], &VECTORS[1]);
     assert_eq!(
         decaf_ed448_sign(&v.secret_key, &other.public_key, v.message, Mode::Ed448, v.context),
-        Err(Error)
+        Err(SigningError::MismatchedPublicKey)
     );
     let hash = decaf_ed448_prehash_init();
     assert_eq!(
         decaf_ed448_sign_prehash(&v.secret_key, &other.public_key, &hash, v.context),
-        Err(Error)
+        Err(SigningError::MismatchedPublicKey)
     );
 }
 
@@ -229,11 +228,11 @@ fn a_context_of_256_bytes_is_rejected() {
     assert!(decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, &[0; 255]).is_ok());
     assert_eq!(
         decaf_ed448_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, &[0; 256]),
-        Err(Error)
+        Err(SigningError::PrehashedContextLength)
     );
     assert_eq!(
         decaf_ed448_verify(&v.signature, &v.public_key, v.message, Mode::Ed448, &[0; 256]),
-        Err(Error)
+        Err(SigningError::PrehashedContextLength)
     );
 }
 

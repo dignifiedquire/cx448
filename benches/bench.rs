@@ -9,10 +9,12 @@ use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
 use cx448::{
     eddsa::{Keypair, Mode, decaf_ed448_derive_public_key, decaf_ed448_verify},
     field::FieldElement,
-    point::{DECAF_X448_BASE_POINT, Point, Precomputed, decaf_x448, decaf_x448_derive_public_key},
+    point::{
+        DECAF_X448_BASE_POINT, Identity, Point, Precomputed, decaf_x448,
+        decaf_x448_derive_public_key,
+    },
     scalar::Scalar,
 };
-use subtle::Choice;
 
 /// Returns bytes that differ for each `seed`.
 fn bytes<const N: usize>(seed: u8) -> [u8; N] {
@@ -26,8 +28,8 @@ fn bytes<const N: usize>(seed: u8) -> [u8; N] {
 }
 
 fn field(c: &mut Criterion) {
-    let (a, _) = FieldElement::deserialize(&bytes(1), 0);
-    let (b, _) = FieldElement::deserialize(&bytes(2), 0);
+    let a = FieldElement::deserialize_reduce(&bytes(1));
+    let b = FieldElement::deserialize_reduce(&bytes(2));
     let mut group = c.benchmark_group("field");
     group.bench_function("mul", |bench| {
         let mut x = a;
@@ -115,7 +117,7 @@ fn point(c: &mut Criterion) {
     });
     group.bench_function("decode", |bench| {
         let encoded = p.point_encode();
-        bench.iter(|| Point::point_decode(black_box(&encoded), Choice::from(0)));
+        bench.iter(|| Point::point_decode(black_box(&encoded), Identity::Reject));
     });
     group.bench_function("from_hash_uniform", |bench| {
         let hashed = bytes::<112>(8);

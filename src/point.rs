@@ -17,11 +17,11 @@
 
 mod tables;
 
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::{
     field::{FieldElement, SER_BYTES},
-    scalar::{SCALAR_BITS, SCALAR_LIMBS, Scalar, Word},
+    scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word},
 };
 
 /// The bits of a scalar limb.
@@ -111,25 +111,59 @@ const RISTRETTO_FACTOR: FieldElement = FieldElement::literal([
 /// A point in extended coordinates, with `x * y = z * t`.
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
-    pub x: FieldElement,
-    pub y: FieldElement,
-    pub z: FieldElement,
-    pub t: FieldElement,
+    pub(crate) x: FieldElement,
+    pub(crate) y: FieldElement,
+    pub(crate) z: FieldElement,
+    pub(crate) t: FieldElement,
 }
 
-/// A point as `(y - x, y + x, 2 * d * x * y)`, with `z = 1`.
+/// A point with `z = 1`, as `((y - x) / 2, (y + x) / 2, d * x * y)`: an entry of a
+/// precomputed table.
 #[derive(Clone, Copy, Debug)]
 pub struct Niels {
-    pub a: FieldElement,
-    pub b: FieldElement,
-    pub c: FieldElement,
+    pub(crate) a: FieldElement,
+    pub(crate) b: FieldElement,
+    pub(crate) c: FieldElement,
 }
 
 /// A point as `(y - x, y + x, 2 * d * t)` and `2 * z`.
+///
+/// Its first three coordinates are not a [`Niels`] point, which is why this type does not
+/// hold one: they are scaled by `2 * z`.
 #[derive(Clone, Copy, Debug)]
 pub struct PNiels {
-    pub n: Niels,
-    pub z: FieldElement,
+    a: FieldElement,
+    b: FieldElement,
+    c: FieldElement,
+    z: FieldElement,
+}
+
+/// Whether an operation computes the coordinate `t` of its result, which a doubling does not
+/// read.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+enum ExtendedT {
+    Compute,
+    Skip,
+}
+
+impl ExtendedT {
+    /// Returns [`Self::Skip`] if a doubling follows.
+    fn skip_if(is_before_double: bool) -> Self {
+        if is_before_double {
+            Self::Skip
+        } else {
+            Self::Compute
+        }
+    }
+}
+
+/// Whether a decoder accepts the encoding of the identity.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum Identity {
+    /// The identity decodes.
+    Allow,
+    /// The identity is an invalid encoding.
+    Reject,
 }
 
 impl Niels {
@@ -141,6 +175,20 @@ impl Niels {
             a,
             b,
             c: self.c.cond_neg(neg),
+        }
+    }
+}
+
+impl PNiels {
+    /// Returns `-self` if `neg` is set, and `self` otherwise.
+    fn cond_neg_niels(&self, neg: Choice) -> Self {
+        let (mut a, mut b) = (self.a, self.b);
+        FieldElement::cond_swap(&mut a, &mut b, neg);
+        Self {
+            a,
+            b,
+            c: self.c.cond_neg(neg),
+            z: self.z,
         }
     }
 }
@@ -158,7 +206,9 @@ impl ConditionallySelectable for Niels {
 impl ConditionallySelectable for PNiels {
     fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
         Self {
-            n: Niels::conditional_select(&a.n, &b.n, choice),
+            a: FieldElement::cond_sel(&a.a, &b.a, choice),
+            b: FieldElement::cond_sel(&a.b, &b.b, choice),
+            c: FieldElement::cond_sel(&a.c, &b.c, choice),
             z: FieldElement::cond_sel(&a.z, &b.z, choice),
         }
     }
@@ -167,7 +217,7 @@ impl ConditionallySelectable for PNiels {
 /// The comb tables of a point.
 #[derive(Clone, Copy, Debug)]
 pub struct Precomputed {
-    pub table: [Niels; COMBS_N << (COMBS_T - 1)],
+    table: [Niels; COMBS_N << (COMBS_T - 1)],
 }
 
 impl Precomputed {
@@ -175,6 +225,12 @@ impl Precomputed {
     pub const BASE: Self = Self {
         table: tables::PRECOMPUTED_BASE,
     };
+}
+
+impl Default for Point {
+    fn default() -> Self {
+        Self::IDENTITY
+    }
 }
 
 impl ConditionallySelectable for Point {
@@ -199,9 +255,12 @@ struct SmvtControl {
 /// marker after them. `N` is `SCALAR_BITS / (table_bits + 1) + 3`.
 ///
 /// The time depends on `scalar`.
-fn recode_wnaf<const N: usize>(scalar: &Scalar, table_bits: usize) -> ([SmvtControl; N], usize) {
-    let table_size = SCALAR_BITS / (table_bits + 1) + 3;
-    debug_assert!(table_size == N);
+fn recode_wnaf<const TABLE_BITS: usize, const N: usize>(
+    scalar: &Scalar,
+) -> ([SmvtControl; N], usize) {
+    const { assert!(N == SCALAR_BITS / (TABLE_BITS + 1) + 3) };
+    let table_bits = TABLE_BITS;
+    let table_size = N;
     let mut control = [SmvtControl {
         power: -1,
         addend: 0,
@@ -219,7 +278,8 @@ fn recode_wnaf<const N: usize>(scalar: &Scalar, table_bits: usize) -> ([SmvtCont
     // in the actual code that uses it, all for an expected reduction of like 1/5 op.
     // Probably not worth it.
 
-    let mut current: u64 = (scalar.0[0] & 0xFFFF) as u64;
+    let limbs = scalar.limbs();
+    let mut current: u64 = (limbs[0] & 0xFFFF) as u64;
     let mask: u32 = (1 << (table_bits + 1)) - 1;
 
     const B_OVER_16: usize = size_of::<Word>() / 2;
@@ -227,7 +287,7 @@ fn recode_wnaf<const N: usize>(scalar: &Scalar, table_bits: usize) -> ([SmvtCont
         if w < (SCALAR_BITS - 1) / 16 + 1 {
             // Refill the 16 high bits of current
             current +=
-                u64::from(((scalar.0[w / B_OVER_16] >> (16 * (w % B_OVER_16))) << 16) as u32);
+                u64::from(((limbs[w / B_OVER_16] >> (16 * (w % B_OVER_16))) << 16) as u32);
         }
 
         while current & 0xFFFF != 0 {
@@ -266,14 +326,15 @@ fn constant_time_insert<T: ConditionallySelectable>(table: &mut [T], elem: &T, i
 }
 
 /// Returns the window of `scalar` at bit `i`, recoded, and whether it is to be negated.
-fn fixed_window(scalar: &Scalar, i: usize) -> (Word, Choice) {
+fn fixed_window(scalar: &RecodedScalar, i: usize) -> (Word, Choice) {
     const WINDOW: usize = DECAF_WINDOW_BITS;
     const WINDOW_MASK: Word = (1 << WINDOW) - 1;
     const WINDOW_T_MASK: Word = WINDOW_MASK >> 1;
 
-    let mut bits = scalar.0[i / WBITS] >> (i % WBITS);
+    let limbs = scalar.limbs();
+    let mut bits = limbs[i / WBITS] >> (i % WBITS);
     if i % WBITS >= WBITS - WINDOW && i / WBITS < SCALAR_LIMBS - 1 {
-        bits ^= scalar.0[i / WBITS + 1] << (WBITS - (i % WBITS));
+        bits ^= limbs[i / WBITS + 1] << (WBITS - (i % WBITS));
     }
     bits &= WINDOW_MASK;
     let inv = (bits >> (WINDOW - 1)).wrapping_sub(1);
@@ -300,15 +361,17 @@ fn gf_batch_invert(out: &mut [FieldElement], input: &[FieldElement]) {
     }
 }
 
-/// Divides each entry of `table` by its `zs`.
-fn batch_normalize_niels(table: &mut [Niels], zs: &[FieldElement], zis: &mut [FieldElement]) {
-    gf_batch_invert(zis, zs);
+/// Returns the points of `table` with `z = 1`.
+fn batch_normalize_niels<const N: usize>(table: &[PNiels; N]) -> [Niels; N] {
+    let zs = table.map(|pn| pn.z);
+    let mut zis = [FieldElement::ZERO; N];
+    gf_batch_invert(&mut zis, &zs);
 
-    for (entry, zi) in table.iter_mut().zip(zis.iter()) {
-        entry.a = entry.a.mul(zi).strong_reduce();
-        entry.b = entry.b.mul(zi).strong_reduce();
-        entry.c = entry.c.mul(zi).strong_reduce();
-    }
+    core::array::from_fn(|i| Niels {
+        a: table[i].a.mul(&zis[i]).strong_reduce(),
+        b: table[i].b.mul(&zis[i]).strong_reduce(),
+        c: table[i].c.mul(&zis[i]).strong_reduce(),
+    })
 }
 
 /// Returns the entry of `table` at `idx`, reading every entry.
@@ -369,7 +432,6 @@ impl Point {
         &self,
         toggle_s: Choice,
         toggle_altx: Choice,
-        _toggle_rotation: Choice,
     ) -> (FieldElement, FieldElement, FieldElement) {
         let p = self;
         let t1 = p.x.add(&p.t);
@@ -379,7 +441,7 @@ impl Point {
         let t2 = p.x.sqr();
         let t1 = t2.mul(&t3);
         // -x^2 * (a-d) * num
-        let t2 = t1.mulw(-1 - TWISTED_D);
+        let t2 = t1.mulw::<{ -1 - TWISTED_D }>();
         // t1 = isr
         let (t1, _) = t2.isr();
         // t2 = ratio
@@ -390,7 +452,7 @@ impl Point {
         let t3 = t2.mul(&p.z);
         let t3 = t3.sub(&p.t);
         let t2 = t3.mul(&p.x);
-        let t4 = t2.mulw(-1 - TWISTED_D);
+        let t4 = t2.mulw::<{ -1 - TWISTED_D }>();
         let s = t4.mul(&t1);
         let lobs = s.lobit();
         let s = s.cond_neg(lobs);
@@ -402,13 +464,16 @@ impl Point {
     /// Returns the Decaf448 encoding of `self`.
     pub fn point_encode(&self) -> [u8; SER_BYTES] {
         let zero = Choice::from(0);
-        let (s, _, _) = self.deisogenize(zero, zero, zero);
+        let (s, _, _) = self.deisogenize(zero, zero);
         s.serialize()
     }
 
     /// Returns the point with the given Decaf448 encoding, and whether the encoding is valid.
-    pub fn point_decode(ser: &[u8; SER_BYTES], allow_identity: Choice) -> (Self, Choice) {
-        let (s, mut succ) = FieldElement::deserialize(ser, 0);
+    pub fn point_decode(ser: &[u8; SER_BYTES], identity: Identity) -> CtOption<Self> {
+        let allow_identity = Choice::from(u8::from(identity == Identity::Allow));
+        let s = FieldElement::deserialize(ser);
+        let mut succ = s.is_some();
+        let s = s.unwrap_or(FieldElement::ZERO);
         succ &= allow_identity | !s.eq(&FieldElement::ZERO);
         succ &= !s.lobit();
 
@@ -418,7 +483,7 @@ impl Point {
         let den = FieldElement::ONE.sub(&s2);
         // 1-as^2
         let ynum = FieldElement::ONE.add(&s2);
-        let num = s2.mulw(-4 * TWISTED_D);
+        let num = s2.mulw::<{ -4 * TWISTED_D }>();
         // tmp = den^2
         let tmp = den.sqr();
         // num = den^2 - 4*d*s^2
@@ -454,7 +519,7 @@ impl Point {
         };
 
         debug_assert!(bool::from(p.point_valid() | !succ));
-        (p, succ)
+        CtOption::new(p, succ)
     }
 
     /// Returns `self - r`.
@@ -467,7 +532,7 @@ impl Point {
         let b = q.y.add_nr(&q.x); // 2+e
         let y = d.mul(&b);
         let b = r.t.mul(&q.t);
-        let x = b.mulw(2 * EFF_D);
+        let x = b.mulw::<{ 2 * EFF_D }>();
         let b = a.add_nr(&y); // 2+e
         let c = y.sub_nr(&a); // 3+e
         let a = q.z.mul(&r.z);
@@ -496,7 +561,7 @@ impl Point {
         let b = q.y.add_nr(&q.x); // 2+e
         let y = d.mul(&b);
         let b = r.t.mul(&q.t);
-        let x = b.mulw(2 * EFF_D);
+        let x = b.mulw::<{ 2 * EFF_D }>();
         let b = a.add_nr(&y); // 2+e
         let c = y.sub_nr(&a); // 3+e
         let a = q.z.mul(&r.z);
@@ -515,8 +580,8 @@ impl Point {
         }
     }
 
-    /// Returns `2 * self`. With `before_double`, `t` is left for a doubling to ignore.
-    fn point_double_internal(&self, before_double: bool) -> Self {
+    /// Returns `2 * self`.
+    fn point_double_internal(&self, t_out: ExtendedT) -> Self {
         let q = self;
         let c = q.x.sqr();
         let a = q.y.sqr();
@@ -535,13 +600,16 @@ impl Point {
             x: a.mul(&b),
             z: t.mul(&a),
             y: t.mul(&d),
-            t: if before_double { t } else { b.mul(&d) },
+            t: match t_out {
+                ExtendedT::Compute => b.mul(&d),
+                ExtendedT::Skip => t,
+            },
         }
     }
 
     /// Returns `2 * self`.
     pub fn point_double(&self) -> Self {
-        self.point_double_internal(false)
+        self.point_double_internal(ExtendedT::Compute)
     }
 
     /// Returns `-self`.
@@ -557,18 +625,16 @@ impl Point {
     fn pt_to_pniels(&self) -> PNiels {
         let a = self;
         PNiels {
-            n: Niels {
-                a: a.y.sub(&a.x),
-                b: a.x.add(&a.y),
-                c: a.t.mulw(2 * TWISTED_D),
-            },
+            a: a.y.sub(&a.x),
+            b: a.x.add(&a.y),
+            c: a.t.mulw::<{ 2 * TWISTED_D }>(),
             z: a.z.add(&a.z),
         }
     }
 
     fn pniels_to_pt(d: &PNiels) -> Self {
-        let eu = d.n.b.add(&d.n.a);
-        let y = d.n.b.sub(&d.n.a);
+        let eu = d.b.add(&d.a);
+        let y = d.b.sub(&d.a);
         Self {
             t: y.mul(&eu),
             x: d.z.mul(&y),
@@ -588,13 +654,24 @@ impl Point {
         }
     }
 
-    fn add_niels_to_pt(&mut self, e: &Niels, before_double: bool) {
+    fn add_niels_to_pt(&mut self, e: &Niels, t: ExtendedT) {
+        self.add_scaled_niels(&e.a, &e.b, &e.c, t);
+    }
+
+    /// Adds the point `(a, b, c)`, whose scaling `self.z` already carries.
+    fn add_scaled_niels(
+        &mut self,
+        ea: &FieldElement,
+        eb: &FieldElement,
+        ec: &FieldElement,
+        t: ExtendedT,
+    ) {
         let d = self;
         let b = d.y.sub_nr(&d.x); // 3+e
-        let a = e.a.mul(&b);
+        let a = ea.mul(&b);
         let b = d.x.add_nr(&d.y); // 2+e
-        let y = e.b.mul(&b);
-        let x = e.c.mul(&d.t);
+        let y = eb.mul(&b);
+        let x = ec.mul(&d.t);
         let c = a.add_nr(&y); // 2+e
         let b = y.sub_nr(&a); // 3+e
         let y = d.z.sub_nr(&x); // 3+e
@@ -602,18 +679,29 @@ impl Point {
         d.z = a.mul(&y);
         d.x = y.mul(&b);
         d.y = a.mul(&c);
-        if !before_double {
+        if t == ExtendedT::Compute {
             d.t = b.mul(&c);
         }
     }
 
-    fn sub_niels_from_pt(&mut self, e: &Niels, before_double: bool) {
+    fn sub_niels_from_pt(&mut self, e: &Niels, t: ExtendedT) {
+        self.sub_scaled_niels(&e.a, &e.b, &e.c, t);
+    }
+
+    /// Subtracts the point `(a, b, c)`, whose scaling `self.z` already carries.
+    fn sub_scaled_niels(
+        &mut self,
+        ea: &FieldElement,
+        eb: &FieldElement,
+        ec: &FieldElement,
+        t: ExtendedT,
+    ) {
         let d = self;
         let b = d.y.sub_nr(&d.x); // 3+e
-        let a = e.b.mul(&b);
+        let a = eb.mul(&b);
         let b = d.x.add_nr(&d.y); // 2+e
-        let y = e.a.mul(&b);
-        let x = e.c.mul(&d.t);
+        let y = ea.mul(&b);
+        let x = ec.mul(&d.t);
         let c = a.add_nr(&y); // 2+e
         let b = y.sub_nr(&a); // 3+e
         let y = d.z.add_nr(&x); // 2+e
@@ -621,29 +709,29 @@ impl Point {
         d.z = a.mul(&y);
         d.x = y.mul(&b);
         d.y = a.mul(&c);
-        if !before_double {
+        if t == ExtendedT::Compute {
             d.t = b.mul(&c);
         }
     }
 
-    fn add_pniels_to_pt(&mut self, pn: &PNiels, before_double: bool) {
+    fn add_pniels_to_pt(&mut self, pn: &PNiels, t: ExtendedT) {
         self.z = self.z.mul(&pn.z);
-        self.add_niels_to_pt(&pn.n, before_double);
+        self.add_scaled_niels(&pn.a, &pn.b, &pn.c, t);
     }
 
-    fn sub_pniels_from_pt(&mut self, pn: &PNiels, before_double: bool) {
+    fn sub_pniels_from_pt(&mut self, pn: &PNiels, t: ExtendedT) {
         self.z = self.z.mul(&pn.z);
-        self.sub_niels_from_pt(&pn.n, before_double);
+        self.sub_scaled_niels(&pn.a, &pn.b, &pn.c, t);
     }
 
     /// Returns the odd multiples `b, 3b, 5b, ...` of `b`.
     fn prepare_fixed_window<const NTABLE: usize>(b: &Self) -> [PNiels; NTABLE] {
-        let tmp = b.point_double_internal(false);
+        let tmp = b.point_double_internal(ExtendedT::Compute);
         let pn = tmp.pt_to_pniels();
         let mut multiples = [b.pt_to_pniels(); NTABLE];
         let mut tmp = *b;
         for multiple in multiples.iter_mut().skip(1) {
-            tmp.add_pniels_to_pt(&pn, false);
+            tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             *multiple = tmp.pt_to_pniels();
         }
         multiples
@@ -654,8 +742,7 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalar.add(&POINT_SCALARMUL_ADJUSTMENT);
-        let scalar1x = scalar1x.halve();
+        let scalar1x = scalar.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
         let multiples: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
@@ -671,7 +758,7 @@ impl Point {
 
             // Add in from table. Compute t only on last iteration.
             let mut pn = constant_time_lookup(&multiples, bits);
-            pn.n = pn.n.cond_neg_niels(inv);
+            pn = pn.cond_neg_niels(inv);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
                 first = false;
@@ -680,10 +767,10 @@ impl Point {
                 // for no particular reason. Double WINDOW times, but only compute t on
                 // the last one.
                 for _ in 0..WINDOW - 1 {
-                    tmp = tmp.point_double_internal(true);
+                    tmp = tmp.point_double_internal(ExtendedT::Skip);
                 }
-                tmp = tmp.point_double_internal(false);
-                tmp.add_pniels_to_pt(&pn, i != 0);
+                tmp = tmp.point_double_internal(ExtendedT::Compute);
+                tmp.add_pniels_to_pt(&pn, ExtendedT::skip_if(i != 0));
             }
 
             if i < WINDOW {
@@ -706,8 +793,8 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalarb.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
-        let scalar2x = scalarc.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+        let scalar1x = scalarb.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let scalar2x = scalarc.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
         let multiples1: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
@@ -725,7 +812,7 @@ impl Point {
 
             // Add in from table. Compute t only on last iteration.
             let mut pn = constant_time_lookup(&multiples1, bits1);
-            pn.n = pn.n.cond_neg_niels(inv1);
+            pn = pn.cond_neg_niels(inv1);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
                 first = false;
@@ -734,14 +821,14 @@ impl Point {
                 // for no particular reason. Double WINDOW times, but only compute t on
                 // the last one.
                 for _ in 0..WINDOW - 1 {
-                    tmp = tmp.point_double_internal(true);
+                    tmp = tmp.point_double_internal(ExtendedT::Skip);
                 }
-                tmp = tmp.point_double_internal(false);
-                tmp.add_pniels_to_pt(&pn, false);
+                tmp = tmp.point_double_internal(ExtendedT::Compute);
+                tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             }
             let mut pn = constant_time_lookup(&multiples2, bits2);
-            pn.n = pn.n.cond_neg_niels(inv2);
-            tmp.add_pniels_to_pt(&pn, i != 0);
+            pn = pn.cond_neg_niels(inv2);
+            tmp.add_pniels_to_pt(&pn, ExtendedT::skip_if(i != 0));
 
             if i < WINDOW {
                 break;
@@ -758,8 +845,8 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalar1.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
-        let scalar2x = scalar2.add(&POINT_SCALARMUL_ADJUSTMENT).halve();
+        let scalar1x = scalar1.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let scalar2x = scalar2.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
         let mut multiples1 = [Self::IDENTITY; NTABLE];
@@ -769,9 +856,9 @@ impl Point {
         for i in (0..SCALAR_BITS).step_by(WINDOW) {
             if i != 0 {
                 for _ in 0..WINDOW - 1 {
-                    working = working.point_double_internal(true);
+                    working = working.point_double_internal(ExtendedT::Skip);
                 }
-                working = working.point_double_internal(false);
+                working = working.point_double_internal(ExtendedT::Compute);
             }
 
             // Fetch another block of bits
@@ -781,13 +868,13 @@ impl Point {
             let mut pn = working.pt_to_pniels();
 
             let mut tmp = constant_time_lookup(&multiples1, bits1);
-            pn.n = pn.n.cond_neg_niels(inv1);
-            tmp.add_pniels_to_pt(&pn, false);
+            pn = pn.cond_neg_niels(inv1);
+            tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples1, &tmp, bits1);
 
             let mut tmp = constant_time_lookup(&multiples2, bits2);
-            pn.n = pn.n.cond_neg_niels(inv1 ^ inv2);
-            tmp.add_pniels_to_pt(&pn, false);
+            pn = pn.cond_neg_niels(inv1 ^ inv2);
+            tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples2, &tmp, bits2);
         }
 
@@ -803,8 +890,8 @@ impl Point {
 
         multiples1[0] = multiples1[0].point_add(&multiples1[1]);
         multiples2[0] = multiples2[0].point_add(&multiples2[1]);
-        let working = working.point_double_internal(false);
-        let tmp = tmp.point_double_internal(false);
+        let working = working.point_double_internal(ExtendedT::Compute);
+        let tmp = tmp.point_double_internal(ExtendedT::Compute);
         (
             working.point_add(&multiples1[0]),
             tmp.point_add(&multiples2[0]),
@@ -824,7 +911,7 @@ impl Point {
     /// Returns `self` with its coordinates scaled by `factor`, or by one if `factor` is zero.
     pub fn point_debugging_pscale(&self, factor: &[u8; SER_BYTES]) -> Self {
         // NB this means you'll never pscale by negative numbers for p521
-        let (gfac, _) = FieldElement::deserialize(factor, 0);
+        let gfac = FieldElement::deserialize_reduce(factor);
         let gfac = FieldElement::cond_sel(&gfac, &FieldElement::ONE, gfac.eq(&FieldElement::ZERO));
         Self {
             x: self.x.mul(&gfac),
@@ -844,13 +931,7 @@ impl Point {
         let mut working = *base;
         let mut start = *base;
         let mut doubles = [Self::IDENTITY; T - 1];
-        let mut table = [Niels {
-            a: FieldElement::ZERO,
-            b: FieldElement::ZERO,
-            c: FieldElement::ZERO,
-        }; N << (T - 1)];
-        let mut zs = [FieldElement::ZERO; N << (T - 1)];
-        let mut zis = [FieldElement::ZERO; N << (T - 1)];
+        let mut table = [base.pt_to_pniels(); N << (T - 1)];
 
         // Compute n tables
         for i in 0..N {
@@ -866,13 +947,13 @@ impl Point {
                     break;
                 }
 
-                working = working.point_double_internal(false);
+                working = working.point_double_internal(ExtendedT::Compute);
                 if j < T - 1 {
                     doubles[j] = working;
                 }
 
                 for k in 0..S - 1 {
-                    working = working.point_double_internal(k < S - 2);
+                    working = working.point_double_internal(ExtendedT::skip_if(k < S - 2));
                 }
             }
 
@@ -882,9 +963,7 @@ impl Point {
                 let gray = j ^ (j >> 1);
                 let idx = (((i + 1) << (T - 1)) - 1) ^ gray;
 
-                let pn_tmp = start.pt_to_pniels();
-                table[idx] = pn_tmp.n;
-                zs[idx] = pn_tmp.z;
+                table[idx] = start.pt_to_pniels();
 
                 if j >= (1 << (T - 1)) - 1 {
                     break;
@@ -906,8 +985,9 @@ impl Point {
             }
         }
 
-        batch_normalize_niels(&mut table, &zs, &mut zis);
-        Precomputed { table }
+        Precomputed {
+            table: batch_normalize_niels(&table),
+        }
     }
 
     /// Returns `scalar` times the point of `table`.
@@ -916,13 +996,13 @@ impl Point {
         const T: usize = COMBS_T;
         const S: usize = COMBS_S;
 
-        let scalar1x = scalar.add(&PRECOMPUTED_SCALARMUL_ADJUSTMENT).halve();
+        let scalar1x = scalar.recode(&PRECOMPUTED_SCALARMUL_ADJUSTMENT);
 
         let mut out = Self::IDENTITY;
 
         for i in (0..S).rev() {
             if i != S - 1 {
-                out = out.point_double_internal(false);
+                out = out.point_double_internal(ExtendedT::Compute);
             }
 
             for j in 0..N {
@@ -931,7 +1011,7 @@ impl Point {
                 for k in 0..T {
                     let bit = i + S * (k + j * T);
                     if bit < SCALAR_BITS {
-                        tab |= ((scalar1x.0[bit / WBITS] >> (bit % WBITS)) & 1) << k;
+                        tab |= ((scalar1x.limbs()[bit / WBITS] >> (bit % WBITS)) & 1) << k;
                     }
                 }
 
@@ -944,7 +1024,7 @@ impl Point {
 
                 let ni = ni.cond_neg_niels(Choice::from((invert & 1) as u8));
                 if i != S - 1 || j != 0 {
-                    out.add_niels_to_pt(&ni, j == N - 1 && i != 0);
+                    out.add_niels_to_pt(&ni, ExtendedT::skip_if(j == N - 1 && i != 0));
                 } else {
                     out = Self::niels_to_pt(&ni);
                 }
@@ -963,12 +1043,13 @@ impl Point {
     pub fn direct_scalarmul(
         base: &[u8; SER_BYTES],
         scalar: &Scalar,
-        allow_identity: Choice,
-    ) -> ([u8; SER_BYTES], Choice) {
-        let (basep, succ) = Self::point_decode(base, allow_identity);
-        let basep = Self::point_cond_sel(&Self::BASE, &basep, succ);
+        identity: Identity,
+    ) -> CtOption<[u8; SER_BYTES]> {
+        let basep = Self::point_decode(base, identity);
+        let succ = basep.is_some();
+        let basep = basep.unwrap_or(Self::BASE);
         let basep = basep.point_scalarmul(scalar);
-        (basep.point_encode(), succ)
+        CtOption::new(basep.point_encode(), succ)
     }
 
     /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
@@ -1010,7 +1091,7 @@ impl Point {
     /// whether the encoding is valid.
     pub fn point_decode_like_eddsa_and_mul_by_ratio(
         enc: &[u8; DECAF_EDDSA_448_PUBLIC_BYTES],
-    ) -> (Self, Choice) {
+    ) -> CtOption<Self> {
         let mut enc2 = *enc;
 
         let low = !(enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] & 0x80).ct_eq(&0);
@@ -1018,14 +1099,16 @@ impl Point {
 
         let mut ser = [0; SER_BYTES];
         ser.copy_from_slice(&enc2[..SER_BYTES]);
-        let (y, mut succ) = FieldElement::deserialize(&ser, 0);
+        let y = FieldElement::deserialize(&ser);
+        let mut succ = y.is_some();
+        let y = y.unwrap_or(FieldElement::ZERO);
         succ &= enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1].ct_eq(&0);
 
         let x = y.sqr();
         // num = 1-y^2
         let z = FieldElement::ONE.sub(&x);
         // dy^2
-        let t = x.mulw(EDWARDS_D);
+        let t = x.mulw::<{ EDWARDS_D }>();
         // denom = 1-dy^2 or 1-d + dy^2
         let t = FieldElement::ONE.sub(&t);
 
@@ -1058,7 +1141,7 @@ impl Point {
         };
 
         debug_assert!(bool::from(p.point_valid() | !succ));
-        (p, succ)
+        CtOption::new(p, succ)
     }
 
     /// Returns the X448 encoding of `2 * self`, mapped to Curve448.
@@ -1074,8 +1157,9 @@ impl Point {
     }
 
     /// Returns the odd multiples `working, 3 * working, ...`, `2^tbits` of them.
-    fn prepare_wnaf_table<const N: usize>(working: &Self, tbits: usize) -> [PNiels; N] {
-        debug_assert!(N == 1 << tbits);
+    fn prepare_wnaf_table<const TBITS: usize, const N: usize>(working: &Self) -> [PNiels; N] {
+        const { assert!(N == 1 << TBITS) };
+        let tbits = TBITS;
         let mut output = [working.pt_to_pniels(); N];
 
         if tbits == 0 {
@@ -1085,11 +1169,11 @@ impl Point {
         let mut tmp = working.point_double();
         let twop = tmp.pt_to_pniels();
 
-        tmp.add_pniels_to_pt(&output[0], false);
+        tmp.add_pniels_to_pt(&output[0], ExtendedT::Compute);
         output[1] = tmp.pt_to_pniels();
 
         for entry in output.iter_mut().skip(2) {
-            tmp.add_pniels_to_pt(&twop, false);
+            tmp.add_pniels_to_pt(&twop, ExtendedT::Compute);
             *entry = tmp.pt_to_pniels();
         }
         output
@@ -1097,13 +1181,11 @@ impl Point {
 
     /// Returns the odd multiples 1 to 63 of `base` with `z = 1`.
     pub fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
-        let tmp: [PNiels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] =
-            Self::prepare_wnaf_table(base, DECAF_WNAF_FIXED_TABLE_BITS);
-        let mut out = tmp.map(|pn| pn.n);
-        let zs = tmp.map(|pn| pn.z);
-        let mut zis = [FieldElement::ZERO; 1 << DECAF_WNAF_FIXED_TABLE_BITS];
-        batch_normalize_niels(&mut out, &zs, &mut zis);
-        out
+        let tmp = Self::prepare_wnaf_table::<
+            DECAF_WNAF_FIXED_TABLE_BITS,
+            { 1 << DECAF_WNAF_FIXED_TABLE_BITS },
+        >(base);
+        batch_normalize_niels(&tmp)
     }
 
     /// Returns `scalar1 * BASE + scalar2 * base2`. The time depends on all inputs.
@@ -1117,13 +1199,11 @@ impl Point {
         const NVAR: usize = SCALAR_BITS / (TABLE_BITS_VAR + 1) + 3;
         const NPRE: usize = SCALAR_BITS / (TABLE_BITS_PRE + 1) + 3;
 
-        let (control_pre, ncb_pre): ([SmvtControl; NPRE], usize) =
-            recode_wnaf(scalar1, TABLE_BITS_PRE);
-        let (control_var, ncb_var): ([SmvtControl; NVAR], usize) =
-            recode_wnaf(scalar2, TABLE_BITS_VAR);
+        let (control_pre, ncb_pre) = recode_wnaf::<TABLE_BITS_PRE, NPRE>(scalar1);
+        let (control_var, ncb_var) = recode_wnaf::<TABLE_BITS_VAR, NVAR>(scalar2);
 
-        let precmp_var: [PNiels; 1 << TABLE_BITS_VAR] =
-            Self::prepare_wnaf_table(base2, TABLE_BITS_VAR);
+        let precmp_var =
+            Self::prepare_wnaf_table::<TABLE_BITS_VAR, { 1 << TABLE_BITS_VAR }>(base2);
         let wnaf_base = &tables::PRECOMPUTED_WNAF;
 
         let (mut contp, mut contv) = (0, 0);
@@ -1139,7 +1219,7 @@ impl Point {
             contv += 1;
         } else if i == control_pre[0].power && i >= 0 {
             combo = Self::pniels_to_pt(&precmp_var[(control_var[0].addend >> 1) as usize]);
-            combo.add_niels_to_pt(&wnaf_base[(control_pre[0].addend >> 1) as usize], i != 0);
+            combo.add_niels_to_pt(&wnaf_base[(control_pre[0].addend >> 1) as usize], ExtendedT::skip_if(i != 0));
             contv += 1;
             contp += 1;
         } else {
@@ -1152,16 +1232,16 @@ impl Point {
         while i >= 0 {
             let cv = i == control_var[contv].power;
             let cp = i == control_pre[contp].power;
-            combo = combo.point_double_internal(i != 0 && !(cv || cp));
+            combo = combo.point_double_internal(ExtendedT::skip_if(i != 0 && !(cv || cp)));
 
             if cv {
                 let addend = control_var[contv].addend;
                 debug_assert!(addend != 0);
 
                 if addend > 0 {
-                    combo.add_pniels_to_pt(&precmp_var[(addend >> 1) as usize], i != 0 && !cp);
+                    combo.add_pniels_to_pt(&precmp_var[(addend >> 1) as usize], ExtendedT::skip_if(i != 0 && !cp));
                 } else {
-                    combo.sub_pniels_from_pt(&precmp_var[(-addend >> 1) as usize], i != 0 && !cp);
+                    combo.sub_pniels_from_pt(&precmp_var[(-addend >> 1) as usize], ExtendedT::skip_if(i != 0 && !cp));
                 }
                 contv += 1;
             }
@@ -1171,9 +1251,9 @@ impl Point {
                 debug_assert!(addend != 0);
 
                 if addend > 0 {
-                    combo.add_niels_to_pt(&wnaf_base[(addend >> 1) as usize], i != 0);
+                    combo.add_niels_to_pt(&wnaf_base[(addend >> 1) as usize], ExtendedT::skip_if(i != 0));
                 } else {
-                    combo.sub_niels_from_pt(&wnaf_base[(-addend >> 1) as usize], i != 0);
+                    combo.sub_niels_from_pt(&wnaf_base[(-addend >> 1) as usize], ExtendedT::skip_if(i != 0));
                 }
                 contp += 1;
             }
@@ -1204,7 +1284,7 @@ impl Point {
         let b = p.y.sqr();
         let a = b.sub(&a);
         let b = p.t.sqr();
-        let c = b.mulw(TWISTED_D);
+        let c = b.mulw::<{ TWISTED_D }>();
         let b = p.z.sqr();
         let b = b.add(&c);
         out &= a.eq(&b);
@@ -1235,7 +1315,9 @@ impl zeroize::Zeroize for Niels {
 #[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for PNiels {
     fn zeroize(&mut self) {
-        self.n.zeroize();
+        self.a.zeroize();
+        self.b.zeroize();
+        self.c.zeroize();
         self.z.zeroize();
     }
 }
@@ -1245,9 +1327,9 @@ impl zeroize::Zeroize for PNiels {
 pub fn decaf_x448(
     base: &[u8; X_PUBLIC_BYTES],
     scalar: &[u8; X_PRIVATE_BYTES],
-) -> ([u8; X_PUBLIC_BYTES], Choice) {
+) -> CtOption<[u8; X_PUBLIC_BYTES]> {
     // The field fills its bytes, so no bit of the input x-coordinate is masked off.
-    let (x1, _) = FieldElement::deserialize(base, 0);
+    let x1 = FieldElement::deserialize_reduce(base);
     let mut x2 = FieldElement::ONE;
     let mut z2 = FieldElement::ZERO;
     let mut x3 = x1;
@@ -1289,7 +1371,7 @@ pub fn decaf_x448(
         x2 = z2.mul(&t1); // x2 = AA*BB
         let t2 = z2.sub_nr(&t1); // E = AA-BB, 3+e
 
-        let t1 = t2.mulw(-EDWARDS_D); // E*-d = a24*E
+        let t1 = t2.mulw::<{ -EDWARDS_D }>(); // E*-d = a24*E
         let t1 = t1.add_nr(&z2); // AA + a24*E, 2+e
         z2 = t2.mul(&t1); // z2 = E(AA+a24*E)
     }
@@ -1300,7 +1382,7 @@ pub fn decaf_x448(
     let z2 = z2.invert();
     let x1 = x2.mul(&z2);
     let nz = !x1.eq(&FieldElement::ZERO);
-    (x1.serialize(), nz)
+    CtOption::new(x1.serialize(), nz)
 }
 
 /// Returns the X448 public key of the point with the given Ed448 encoding.
@@ -1309,14 +1391,14 @@ pub fn decaf_ed448_convert_public_key_to_x448(
 ) -> [u8; X_PUBLIC_BYTES] {
     let mut ser = [0; SER_BYTES];
     ser.copy_from_slice(&ed[..SER_BYTES]);
-    let (y, _) = FieldElement::deserialize(&ser, 0);
+    let y = FieldElement::deserialize_reduce(&ser);
 
     // u = y^2 * (1-dy^2) / (1-y^2)
     let n = y.sqr(); // y^2
     let d = FieldElement::ONE.sub(&n); // 1-y^2
     let d = d.invert(); // 1/(1-y^2)
     let y = n.mul(&d); // y^2 / (1-y^2)
-    let d = n.mulw(EDWARDS_D); // dy^2
+    let d = n.mulw::<{ EDWARDS_D }>(); // dy^2
     let d = FieldElement::ONE.sub(&d); // 1-dy^2
     let n = y.mul(&d); // y^2 * (1-dy^2) / (1-y^2)
     n.serialize()

@@ -33,8 +33,8 @@ pub use scalars::{
     DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
 };
 
+pub use eddsa::SigningError;
 pub use shake;
 pub use sign::{
-    EdwardsScalarBytes, PointBytes, SecretKey, Signature, SignatureBytes, SigningError, SigningKey,
-    VerifyingKey,
+    EdwardsScalarBytes, PointBytes, SecretKey, Signature, SignatureBytes, SigningKey, VerifyingKey,
 };

@@ -10,7 +10,7 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::{
     DecafScalar,
-    point::{Point, Precomputed},
+    point::{Identity, Point, Precomputed},
 };
 
 /// The bytes of an encoded element.
@@ -306,8 +306,7 @@ impl CompressedDecaf {
     /// Returns the element with this encoding, or none if the encoding is invalid.
     #[must_use]
     pub fn decompress(&self) -> CtOption<DecafPoint> {
-        let (point, is_valid) = Point::point_decode(&self.0, Choice::from(1));
-        CtOption::new(DecafPoint(point), is_valid)
+        Point::point_decode(&self.0, Identity::Allow).map(DecafPoint)
     }
 
     /// Returns the bytes of the encoding.

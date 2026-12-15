@@ -4,7 +4,7 @@
 //! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
 //! their names.
 
-use subtle::Choice;
+use subtle::{Choice, CtOption};
 
 use crate::{
     field::{FieldElement, SER_BYTES},
@@ -14,25 +14,57 @@ use crate::{
 /// `d` of Ed448-Goldilocks.
 const EDWARDS_D: i32 = -39081;
 
+/// The choice among the preimages of a point under the Elligator map.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub struct Hint {
+    /// The sign of the encoding `s` of the point.
+    pub sgn_s: bool,
+    /// Which of the two representatives of the point is inverted.
+    pub sgn_altx: bool,
+    /// The sign of the preimage.
+    pub sgn_r0: bool,
+}
+
+impl Hint {
+    /// Every hint.
+    pub const ALL: [Self; 8] = {
+        let mut all = [Self {
+            sgn_s: false,
+            sgn_altx: false,
+            sgn_r0: false,
+        }; 8];
+        let mut i = 0;
+        while i < 8 {
+            all[i] = Self {
+                sgn_s: i & 1 == 1,
+                sgn_altx: i & 2 == 2,
+                sgn_r0: i & 4 == 4,
+            };
+            i += 1;
+        }
+        all
+    };
+}
+
 impl Point {
     /// Returns the point that the 56 bytes map to. Two inputs map to each point on average.
     pub fn point_from_hash_nonuniform(ser: &[u8; SER_BYTES]) -> Self {
         // The field fills its bytes, so no bit of the input is masked off.
-        let (r0, _) = FieldElement::deserialize(ser, 0);
+        let r0 = FieldElement::deserialize_reduce(ser);
         let r0 = r0.strong_reduce();
         let a = r0.sqr();
         let r = a.mul_qnr();
 
         // Compute D@c := (dr+a-d)(dr-ar-d) with a=1
         let a = r.sub(&FieldElement::ONE);
-        let b = a.mulw(EDWARDS_D); // dr-d
+        let b = a.mulw::<{ EDWARDS_D }>(); // dr-d
         let a = b.add(&FieldElement::ONE);
         let b = b.sub(&r);
         let c = a.mul(&b);
 
         // compute N := (r+1)(a-2d)
         let a = r.add(&FieldElement::ONE);
-        let n = a.mulw(1 - 2 * EDWARDS_D);
+        let n = a.mulw::<{ 1 - 2 * EDWARDS_D }>();
 
         // e = +-sqrt(1/ND) or +-r0 * sqrt(qnr/ND)
         let a = c.mul(&n);
@@ -45,7 +77,7 @@ impl Point {
         let a = a.cond_neg(a.lobit() ^ !square);
 
         // t@b = -+ cN(r-1)((a-2d)e)^2 - 1
-        let c = e.mulw(1 - 2 * EDWARDS_D); // (a-2d)e
+        let c = e.mulw::<{ 1 - 2 * EDWARDS_D }>(); // (a-2d)e
         let b = c.sqr();
         let e = r.sub(&FieldElement::ONE);
         let c = b.mul(&e);
@@ -82,20 +114,19 @@ impl Point {
         pt.point_add(&pt2)
     }
 
-    /// Returns bytes that [`Self::point_from_hash_nonuniform`] maps to `self`, and whether
-    /// such bytes exist for the choice that the low four bits of `hint` make.
-    pub fn invert_elligator_nonuniform(&self, hint: u32) -> ([u8; SER_BYTES], Choice) {
+    /// Returns bytes that [`Self::point_from_hash_nonuniform`] maps to `self`, or none if
+    /// there are none for the choice that `hint` makes.
+    pub fn invert_elligator_nonuniform(&self, hint: Hint) -> CtOption<[u8; SER_BYTES]> {
         let p = self;
-        let bit = |i: u32| Choice::from(u8::from((hint >> i) & 1 == 1));
-        let (sgn_s, sgn_altx, sgn_r0, sgn_ed_t) = (bit(0), bit(1), bit(2), bit(3));
-        let (a, b, c) = p.deisogenize(sgn_s, sgn_altx, sgn_ed_t);
-        let _ = a;
+        let bit = |is_set: bool| Choice::from(u8::from(is_set));
+        let (sgn_s, sgn_altx, sgn_r0) = (bit(hint.sgn_s), bit(hint.sgn_altx), bit(hint.sgn_r0));
+        let (_, b, c) = p.deisogenize(sgn_s, sgn_altx);
 
         let is_identity = p.t.eq(&FieldElement::ZERO);
         let b = FieldElement::cond_sel(&b, &FieldElement::ONE, is_identity & sgn_altx);
         let c = FieldElement::cond_sel(&c, &FieldElement::ONE, is_identity & sgn_s & !sgn_altx);
 
-        let a = b.mulw(EDWARDS_D - 1);
+        let a = b.mulw::<{ EDWARDS_D - 1 }>();
         let mut b = a.add(&b);
         let mut a = a.sub(&c);
         b = b.add(&c);
@@ -110,16 +141,16 @@ impl Point {
         // Eliminate duplicate values for identity ...
         succ &= !(b.eq(&FieldElement::ZERO) & (sgn_r0 | sgn_s));
 
-        (b.serialize(), succ)
+        CtOption::new(b.serialize(), succ)
     }
 
     /// Returns the first half of 112 bytes that [`Self::point_from_hash_uniform`] maps to
-    /// `self`, given the second half, and whether it exists for the choice of `hint`.
+    /// `self`, given the second half, or none if there is none for the choice of `hint`.
     pub fn invert_elligator_uniform(
         &self,
         second_half: &[u8; SER_BYTES],
-        hint: u32,
-    ) -> ([u8; SER_BYTES], Choice) {
+        hint: Hint,
+    ) -> CtOption<[u8; SER_BYTES]> {
         let pt2 = Self::point_from_hash_nonuniform(second_half);
         let pt2 = self.point_sub(&pt2);
         pt2.invert_elligator_nonuniform(hint)
