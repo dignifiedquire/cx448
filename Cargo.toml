@@ -25,12 +25,12 @@ signature = { version = "3", optional = true, default-features = false }
 zeroize = { version = "1.8", optional = true, default-features = false }
 
 [features]
-# Exposes the internal functions, named as in libdecaf, without any stability guarantee.
-hazmat = []
 # Adds the encoding traits of `pkcs8`, which return heap-allocated documents.
 alloc = ["pkcs8?/alloc", "signature?/alloc"]
 ff = ["dep:ff", "dep:rand_core"]
 group = ["dep:group", "ff"]
+# Exposes the internal functions, named as in libdecaf, without any stability guarantee.
+hazmat = []
 pkcs8 = ["dep:pkcs8"]
 rand_core = ["dep:rand_core"]
 signature = ["dep:signature"]
