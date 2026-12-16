@@ -62,6 +62,76 @@ fn field(c: &mut Criterion) {
     group.finish();
 }
 
+#[cfg(target_arch = "x86_64")]
+fn field_x4(c: &mut Criterion) {
+    use cx448::field::avx2::{Avx2, FieldElementX4};
+    use subtle::Choice;
+
+    let Some(avx2) = Avx2::detect() else {
+        eprintln!("field x4: skipped, the processor has no AVX2");
+        return;
+    };
+    let a = [30, 31, 32, 33].map(|seed| FieldElement::deserialize_reduce(&bytes(seed)));
+    let b = [40, 41, 42, 43].map(|seed| FieldElement::deserialize_reduce(&bytes(seed)));
+    let (a4, b4) = (FieldElementX4::new(&a, avx2), FieldElementX4::new(&b, avx2));
+    let mut group = c.benchmark_group("field x4");
+    group.bench_function("mul, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x).mul(&b4);
+            x
+        });
+    });
+    group.bench_function("mul, four scalar", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = array::from_fn(|k| black_box(x[k]).mul(&b[k]));
+            x
+        });
+    });
+    group.bench_function("sqr, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x).sqr();
+            x
+        });
+    });
+    group.bench_function("sqr, four scalar", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = array::from_fn(|k| black_box(x[k]).sqr());
+            x
+        });
+    });
+    group.bench_function("add_nr and sub_nr, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x).add_nr(&b4).sub_nr(&a4);
+            x
+        });
+    });
+    group.bench_function("add_nr and sub_nr, four scalar", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = array::from_fn(|k| black_box(x[k]).add_nr(&b[k]).sub_nr(&a[k]));
+            x
+        });
+    });
+    group.bench_function("cond_swap_pairs", |bench| {
+        let mut x = a4;
+        let mut bit = 0;
+        bench.iter(|| {
+            bit ^= 1;
+            x.cond_swap_pairs(Choice::from(black_box(bit)));
+            x
+        });
+    });
+    group.finish();
+}
+
+#[cfg(not(target_arch = "x86_64"))]
+fn field_x4(_: &mut Criterion) {}
+
 fn scalar(c: &mut Criterion) {
     let a = Scalar::decode_long(&bytes::<56>(3));
     let b = Scalar::decode_long(&bytes::<56>(4));
@@ -180,5 +250,5 @@ fn ed448(c: &mut Criterion) {
     group.finish();
 }
 
-criterion_group!(benches, field, scalar, point, x448, ed448);
+criterion_group!(benches, field, field_x4, scalar, point, x448, ed448);
 criterion_main!(benches);
