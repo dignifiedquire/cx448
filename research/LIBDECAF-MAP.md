@@ -27,37 +27,38 @@ The field of integers modulo `p = 2^448 - 2^224 - 1`.  The functions follow `fie
 
 | Line | Function | libdecaf |
 |---:|---|---|
-| 79 | `literal` | none, Rust only |
-| 84 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
-| 95 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
-| 121 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
-| 126 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
-| 132 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
-| 137 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
-| 142 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
-| 152 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
-| 157 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
-| 162 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
-| 172 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
-| 178 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
-| 184 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
-| 219 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 228 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
-| 238 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
-| 245 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
-| 250 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
-| 255 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
-| 260 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 267 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
-| 273 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
-| 282 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
-| 304 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 310 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
-| 321 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 350 | `default` | none, Rust only |
-| 356 | `conditional_select` | none, Rust only |
-| 363 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
-| 375 | `zeroize` | none, Rust only |
+| 85 | `literal` | none, Rust only |
+| 90 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
+| 101 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
+| 127 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
+| 132 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
+| 138 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
+| 143 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
+| 148 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
+| 158 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
+| 163 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
+| 168 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
+| 178 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
+| 184 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
+| 190 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
+| 225 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
+| 234 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
+| 243 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
+| 253 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
+| 260 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
+| 265 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
+| 270 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
+| 275 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 282 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
+| 288 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
+| 297 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
+| 319 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 325 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
+| 336 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 365 | `default` | none, Rust only |
+| 371 | `conditional_select` | none, Rust only |
+| 378 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
+| 390 | `zeroize` | none, Rust only |
 
 ### `src/field/arch_ref64.rs`
 
@@ -280,6 +281,7 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/edwards/group.rs` | 61 | The traits of the `group` crate for the subgroup of prime order of Ed448-Goldilocks.  [`EdwardsPoint`](super::EdwardsPoint) has no such traits. The curve has order `4 * l`, and the scalars are integers modulo `l`, so `(p * a) * b` and `p * (a * b)` differ for a point `p` outside the subgroup. |
 | `src/edwards/subgroup.rs` | 163 | The subgroup of prime order of Ed448-Goldilocks. |
 | `src/edwards.rs` | 657 | The points of Ed448-Goldilocks, the curve `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of RFC 8032. |
+| `src/field/gcd.rs` | 227 | Inversion in the field by a constant-time extended binary GCD.  The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low words. This module runs the 29 outer iterations of the proof. |
 | `src/lib.rs` | 58 |  |
 | `src/repr.rs` | 35 | The byte representation the `ff` and `group` traits ask for. |
 | `src/scalars/ff.rs` | 112 | The traits of the `ff` crate for the scalars, the integers modulo the prime `l`. |

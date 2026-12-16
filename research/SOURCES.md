@@ -14,6 +14,10 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 | `HEADROOM` | `src/field/arch_x86_64.rs` | 60 unreduced additions before a multiplication | libdecaf `p448/arch_x86_64/f_impl.h`, `GF_HEADROOM` |
 | `LIMB_BITS` | `src/field/arch_x86_64.rs` | 56 bits to a limb | libdecaf `p448/arch_x86_64/f_impl.h`, `LIMB_PLACE_VALUE`; Hamburg 2015 [Ham15], section 3.2 |
 | `MODULUS` | `src/field/arch_*.rs` | p = 2^448 - 2^224 - 1, as limbs | RFC 7748, section 4.2; checked by the field tests against fiat-crypto |
+| `INNER` | `src/field/gcd.rs` | k - 1 = 31 inner steps to an outer iteration, for k = 32 | Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26], Listing 2, line 14; crrl `backend/w64/gf448.rs` uses the same k |
+| `OUTER` | `src/field/gcd.rs` | ceil((2 * 448 - 1) / 31) = 29 outer iterations | Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26], Listing 2, line 9, and page 4, which corrects the count of Pornin 2020 [Por20] |
+| `MODULUS` | `src/field/gcd.rs` | p in words of 64 bits | RFC 7748, section 4.2 |
+| `INVERSE_OF_STEPS` | `src/field/gcd.rs` | 2^-(31 * 29) modulo p | Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26], Listing 2, line 30; a test doubles it 899 times |
 | `SER_BYTES` | `src/field.rs` | 56 bytes to a field element | RFC 7748, section 5 (56 bytes for X448) |
 | `SCALAR_BITS` | `src/scalar.rs` | 446 bits in the group order | libdecaf `generator/curve_data.py`, `scalar_bits` |
 | `SC_P` | `src/scalar.rs` | the group order l | RFC 8032, section 5.2, table 2, row L; OpenSSL `scalar.c`, `sc_p` |
@@ -57,6 +61,8 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 
 | Assumption | Where | Source |
 |---|---|---|
+| 29 outer iterations of 31 steps end the binary GCD for every input below p. | `src/field/gcd.rs, `invert`` | Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26], section 2.2, Corollary 10, and Remark 11: 2 * l(m) - 1 inner steps suffice, proved in Rocq and Why3. l(p) = 448. |
+| The inversion needs no check of the GCD, which Listing 2 of the proof has. | `src/field/gcd.rs, `invert`` | RFC 7748, section 4.2, gives p as a prime, so every value from 1 to p - 1 has GCD 1 with it. A test covers the one other input, zero. |
 | The unified addition of `EdwardsPoint` has no exceptional inputs. | `src/edwards.rs, `add_point`` | Hisil, Wong, Carter, Dawson 2008 [HWCD08], section 3.1: the formulas are complete when d is not a square and a is a square. Hamburg 2015 [Ham15], section 4: d = -39081 is not a square modulo p. Here a = 1. |
 | The denominator d * y^2 - 1 of the decoding is never zero. | `src/edwards.rs, `decompress_unchecked`` | It would need d = 1 / y^2, a square. Hamburg 2015 [Ham15], section 4, states that d is not one. |
 | A square root modulo p or l is a power with the exponent (n + 1) / 4. | `src/field.rs, `isr`; scalars/ff.rs, `sqrt`` | RFC 8032, section 5.2.3, for p = 3 mod 4. The same holds for l = 3 mod 4. |

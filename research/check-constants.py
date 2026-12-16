@@ -141,6 +141,37 @@ row(
     )
     and "limbs[8] = MASK - 1;" in rust("field/arch_32.rs"),
 )
+MMSV26 = "Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26]"
+row(
+    "INNER",
+    "field/gcd.rs",
+    "k - 1 = 31 inner steps to an outer iteration, for k = 32",
+    f"{MMSV26}, Listing 2, line 14; crrl `backend/w64/gf448.rs` uses the same k",
+    number("field/gcd.rs", "INNER") == 31,
+)
+row(
+    "OUTER",
+    "field/gcd.rs",
+    "ceil((2 * 448 - 1) / 31) = 29 outer iterations",
+    f"{MMSV26}, Listing 2, line 9, and page 4, which corrects the count of Pornin 2020 [Por20]",
+    number("field/gcd.rs", "OUTER") == -(-(2 * 448 - 1) // 31) == 29,
+)
+row(
+    "MODULUS",
+    "field/gcd.rs",
+    "p in words of 64 bits",
+    "RFC 7748, section 4.2",
+    squash(declaration("field/gcd.rs", "MODULUS"))
+    == squash("[u64::MAX, u64::MAX, u64::MAX, 0xffff_fffe_ffff_ffff, u64::MAX, u64::MAX, u64::MAX,]")
+    and P == sum((0xFFFF_FFFE_FFFF_FFFF if i == 3 else 2**64 - 1) << (64 * i) for i in range(7)),
+)
+row(
+    "INVERSE_OF_STEPS",
+    "field/gcd.rs",
+    "2^-(31 * 29) modulo p",
+    f"{MMSV26}, Listing 2, line 30; a test doubles it 899 times",
+    limbs("field/gcd.rs", "INVERSE_OF_STEPS", 56) == pow(2, -31 * 29, P),
+)
 row(
     "SER_BYTES",
     "field.rs",
@@ -497,6 +528,20 @@ row(
 )
 
 ASSUMPTIONS = [
+    (
+        "29 outer iterations of 31 steps end the binary GCD for every input below p.",
+        "field/gcd.rs, `invert`",
+        f"{MMSV26}, section 2.2, Corollary 10, and Remark 11: 2 * l(m) - 1 inner steps suffice, "
+        "proved in Rocq and Why3. l(p) = 448.",
+        P.bit_length() == 448 and 29 * 31 >= 2 * 448 - 1,
+    ),
+    (
+        "The inversion needs no check of the GCD, which Listing 2 of the proof has.",
+        "field/gcd.rs, `invert`",
+        "RFC 7748, section 4.2, gives p as a prime, so every value from 1 to p - 1 has GCD 1 with it. "
+        "A test covers the one other input, zero.",
+        "p  2^448 - 2^224 - 1" in RFC7748,
+    ),
     (
         "The unified addition of `EdwardsPoint` has no exceptional inputs.",
         "edwards.rs, `add_point`",

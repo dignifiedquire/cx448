@@ -142,9 +142,11 @@ See [Ham15] Section 3.2 for the Karatsuba identity and the limb bounds.
 ### [Por20] Pornin, "Optimized binary GCD for modular inversion" (2020)
 
 - Venue: IACR ePrint 2020/972 (number confirmed).
-- Status: NOT DOWNLOADED, ePrint only. Manual URL: https://eprint.iacr.org/2020/972.pdf
+- Source URL: https://eprint.iacr.org/2020/972.pdf (fetched by hand, ePrint forbids automated download)
+- Local file: `papers/pornin-2020-binary-gcd-inversion.pdf`, SHA-256 `f66c3c630953797ea6cdf0507ed79e3623189a73d6d00d3a05bea8a67646d534`
 - Notes: abstract only. A constant-time extended binary GCD that works on word-sized approximations of the operands and applies the accumulated update factors in bulk. The abstract states 6,253 cycles for inversion modulo 2^255 - 19 on Coffee Lake. [BY19] Section 12 gives 8,543 cycles on Kaby Lake for the same task, so this method is the faster one at 255 bits by the authors' own figures. The published iteration count needs the correction in [MMSV26].
 - Implemented in: `crrl/src/backend/w64/gf448.rs` (cites ePrint 2020/972 at line 1289).
+- Used in cx448: `src/field/gcd.rs` inverts with this algorithm on 64-bit targets. The code follows Listing 2 of [MMSV26] for the structure and the iteration count, and crrl for the steps on words. The paper itself was read only as far as its abstract.
 
 ### [MMSV26] Mahboubi, Melquiond, Strub, Vallejos Parada, "Functional correctness of an optimized modular inversion algorithm" (2026)
 
@@ -153,7 +155,8 @@ See [Ham15] Section 3.2 for the Karatsuba identity and the limb bounds.
 - Local file: `papers/mahboubi-2026-pornin-inversion-correctness.pdf`, SHA-256 `c48e866846221d260068fd02a71acd98291ccccf917e19c376e690fa52f30c98`
 - Verified: title page text matched, 19 pages. The abstract, Section 1 and Section 2 were read.
 - Notes: The first machine-checked proof (Why3 and Rocq) of the algorithm of [Por20]. The abstract states that the originally published pen-and-paper proof of the iteration count was wrong. Page 4 gives the correction: ceil((2 l(m) - 1) / k) outer iterations are not enough, the count must be ceil((2 l(m) - 1) / (k - 1)), where l(m) is the bit length of the modulus and each outer iteration performs k - 1 inner steps. Section 2.2 proves that 2 l(m) - 1 inner iterations suffice. For a 448-bit modulus that is 895 inner iterations, or 29 outer iterations with k = 32 (my arithmetic). Any port of the algorithm must use the corrected count, and the proof artefact can be used to check loop bounds.
-- Implemented in: none. `crrl/src/backend/w64/gf448.rs` should be checked against the corrected count before it is used as a model. I did not do that check.
+- Implemented in: none found. crrl runs 27 outer iterations of 31 steps and 57 more steps on the low words, 894 in all, one less than the 895 of the proof. Whether crrl's tail is covered by the proof was not checked.
+- Used in cx448: `src/field/gcd.rs` runs the 29 outer iterations of Listing 2 with k = 32, 899 steps, and multiplies by 2^-899 as line 30 does. Pages 1 to 8 were read for this (Listing 2, section 2.2 with Corollary 10 and Remark 11, and the statement of Theorem 20).
 
 ### [Ham21] Hamburg, "Computing the Jacobi symbol using Bernstein-Yang" (2021)
 

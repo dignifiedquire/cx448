@@ -25,8 +25,16 @@ cpubits::cpubits! {
         use arch_32 as arch;
         other_arch!(arch_ref64);
         other_arch!(arch_x86_64);
+
+        // The small multiplication of this backend takes 28 bits, and the GCD needs 32.
+        fn invert(x: &FieldElement) -> FieldElement {
+            x.invert_fermat()
+        }
     }
     64 => {
+        mod gcd;
+        use gcd::invert;
+
         #[cfg(target_arch = "x86_64")]
         mod arch_x86_64;
         #[cfg(target_arch = "x86_64")]
@@ -217,6 +225,15 @@ impl FieldElement {
 
     /// Returns `1 / self`, or zero for zero.
     pub fn invert(&self) -> Self {
+        invert(self)
+    }
+
+    /// Returns `1 / self` by the chain of libdecaf's `gf_invert`, and zero for zero.
+    #[cfg_attr(
+        not(test),
+        allow(dead_code, reason = "only the backends with limbs of 28 bits invert this way")
+    )]
+    pub(crate) fn invert_fermat(&self) -> Self {
         let t1 = self.sqr();
         // +-1/sqrt(x^2) = +-1/x
         let t2 = t1.isr().root;

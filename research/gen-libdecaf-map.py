@@ -38,6 +38,8 @@ PORTED = {
 RAW = "`gf_add_RAW` and `gf_sub_RAW` in `src/p448/{arch}/f_impl.h`"
 # `{@name}` becomes the place `name` is defined at, `{@file@text}` the first line with `text`.
 NOTES = {
+    "invert_fermat": "`gf_invert`, {@gf_invert}. `invert` itself is a binary GCD on 64-bit targets, "
+                     "see `src/field/gcd.rs`",
     "add_nr": "`gf_add_nr`, a macro for `gf_add_RAW`, {@src/include/field.h@define gf_add_nr}",
     "add_raw": RAW,
     "sub_raw": RAW,
