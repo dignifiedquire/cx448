@@ -146,6 +146,7 @@ macro_rules! decaf_bzero {
         )+
     };
 }
+pub(crate) use decaf_bzero;
 
 /// A point in extended coordinates, with `x * y = z * t`.
 #[derive(Clone, Copy, Debug)]
@@ -655,7 +656,6 @@ impl Point {
         }
     }
 
-    /// Returns `2 * self`.
     /// Doubles `self` in place, as libdecaf does with the same point as source and target.
     fn double_in_place(&mut self, t_out: ExtendedT) {
         let q = &*self;
@@ -681,6 +681,7 @@ impl Point {
         };
     }
 
+    /// Returns `2 * self`.
     fn point_double_internal(&self, t_out: ExtendedT) -> Self {
         let mut p = *self;
         p.double_in_place(t_out);
@@ -1158,30 +1159,32 @@ impl Point {
         let q = self;
 
         // 4-isogeny: 2xy/(y^+x^2), (y^2-x^2)/(2z^2-y^2+x^2)
-        let x = q.x.sqr();
-        let t = q.y.sqr();
-        let u = x.add(&t);
-        let z = q.y.add(&q.x);
-        let y = z.sqr();
-        let y = y.sub(&u);
-        let z = t.sub(&x);
-        let x = q.z.sqr();
-        let t = x.add(&x);
-        let t = t.sub(&z);
-        let x = t.mul(&y);
-        let y = z.mul(&u);
-        let z = u.mul(&t);
+        let mut x = q.x.sqr();
+        let mut t = q.y.sqr();
+        let mut u = x.add(&t);
+        let mut z = q.y.add(&q.x);
+        let mut y = z.sqr();
+        y = y.sub(&u);
+        z = t.sub(&x);
+        x = q.z.sqr();
+        t = x.add(&x);
+        t = t.sub(&z);
+        x = t.mul(&y);
+        y = z.mul(&u);
+        z = u.mul(&t);
 
         // Affinize
-        let z = z.invert();
-        let t = x.mul(&z);
-        let x = y.mul(&z);
+        z = z.invert();
+        t = x.mul(&z);
+        x = y.mul(&z);
 
         // Encode
         let mut enc = [0; DECAF_EDDSA_448_PUBLIC_BYTES];
         let (ser, last) = enc.split_at_mut(SER_BYTES);
         ser.copy_from_slice(&x.serialize());
         last[0] |= 0x80 & t.lobit().unwrap_u8().wrapping_neg();
+
+        decaf_bzero!(x, y, z, t, u);
         EddsaPoint(enc)
     }
 
@@ -1221,22 +1224,24 @@ impl Point {
         let z = FieldElement::ONE;
 
         // 4-isogeny 2xy/(y^2-ax^2), (y^2+ax^2)/(2-y^2-ax^2)
-        let c = x.sqr();
-        let a = y.sqr();
-        let d = c.add(&a);
+        let mut c = x.sqr();
+        let mut a = y.sqr();
+        let mut d = c.add(&a);
         let t = y.add(&x);
-        let b = t.sqr();
-        let b = b.sub(&d);
+        let mut b = t.sqr();
+        b = b.sub(&d);
         let t = a.sub(&c);
         let x = z.sqr();
         let z = x.add(&x);
-        let a = z.sub(&d);
+        a = z.sub(&d);
         let p = Self {
             x: a.mul(&b),
             z: t.mul(&a),
             y: t.mul(&d),
             t: b.mul(&d),
         };
+
+        decaf_bzero!(a, b, c, d, enc2);
 
         debug_assert!(bool::from(p.point_valid() | !succ));
         CtOption::new(p, succ)
@@ -1246,12 +1251,15 @@ impl Point {
     pub fn point_mul_by_ratio_and_encode_like_x448(&self) -> XCoordinate {
         let q = self;
         // 1/x
-        let t = q.x.invert();
+        let mut t = q.x.invert();
         // y/x
-        let z = t.mul(&q.y);
+        let mut z = t.mul(&q.y);
         // (y/x)^2
-        let y = z.sqr();
-        XCoordinate(y.serialize())
+        let mut y = z.sqr();
+        let out = XCoordinate(y.serialize());
+
+        decaf_bzero!(t, z, y);
+        out
     }
 
     /// Returns the odd multiples `working, 3 * working, ...`, `2^tbits` of them.
@@ -1501,17 +1509,20 @@ pub fn decaf_ed448_convert_public_key_to_x448(
 ) -> XCoordinate {
     let mut ser = [0; SER_BYTES];
     ser.copy_from_slice(&ed.0[..SER_BYTES]);
-    let y = FieldElement::deserialize_reduce(&ser);
+    let mut y = FieldElement::deserialize_reduce(&ser);
 
     // u = y^2 * (1-dy^2) / (1-y^2)
-    let n = y.sqr(); // y^2
-    let d = FieldElement::ONE.sub(&n); // 1-y^2
-    let d = d.invert(); // 1/(1-y^2)
-    let y = n.mul(&d); // y^2 / (1-y^2)
-    let d = n.mulw::<{ EDWARDS_D }>(); // dy^2
-    let d = FieldElement::ONE.sub(&d); // 1-dy^2
-    let n = y.mul(&d); // y^2 * (1-dy^2) / (1-y^2)
-    XCoordinate(n.serialize())
+    let mut n = y.sqr(); // y^2
+    let mut d = FieldElement::ONE.sub(&n); // 1-y^2
+    d = d.invert(); // 1/(1-y^2)
+    y = n.mul(&d); // y^2 / (1-y^2)
+    d = n.mulw::<{ EDWARDS_D }>(); // dy^2
+    d = FieldElement::ONE.sub(&d); // 1-dy^2
+    n = y.mul(&d); // y^2 * (1-dy^2) / (1-y^2)
+    let x = XCoordinate(n.serialize());
+
+    decaf_bzero!(y, n, d);
+    x
 }
 
 /// Returns the X448 public key of `scalar`.
@@ -1538,8 +1549,11 @@ pub fn decaf_x448_derive_public_key(scalar: &XPrivateKey) -> XCoordinate {
         the_scalar = the_scalar.halve();
         i <<= 1;
     }
-    let p = Point::precomputed_scalarmul(&Precomputed::BASE, &the_scalar);
-    p.point_mul_by_ratio_and_encode_like_x448()
+    let mut p = Point::precomputed_scalarmul(&Precomputed::BASE, &the_scalar);
+    let out = p.point_mul_by_ratio_and_encode_like_x448();
+
+    decaf_bzero!(the_scalar, p);
+    out
 }
 
 #[cfg(test)]

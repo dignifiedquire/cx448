@@ -16,7 +16,7 @@ use subtle::ConstantTimeEq;
 use crate::{
     point::{
         DECAF_EDDSA_448_PRIVATE_BYTES, DECAF_EDDSA_448_PUBLIC_BYTES, EddsaPoint, Point,
-        Precomputed, XPrivateKey,
+        Precomputed, XPrivateKey, decaf_bzero,
     },
     scalar::{SCALAR_SER_BYTES, Scalar},
 };
@@ -153,20 +153,6 @@ impl Drop for Keypair {
 #[cfg(feature = "zeroize")]
 impl zeroize::ZeroizeOnDrop for Keypair {}
 
-/// Clears a buffer that held key material.
-#[cfg_attr(
-    not(feature = "zeroize"),
-    allow(
-        unused_variables,
-        clippy::needless_pass_by_ref_mut,
-        reason = "the buffer is cleared only under the zeroize feature"
-    )
-)]
-fn decaf_bzero(buffer: &mut [u8]) {
-    #[cfg(feature = "zeroize")]
-    zeroize::Zeroize::zeroize(buffer);
-}
-
 fn clamp(secret_scalar_ser: &mut [u8; DECAF_EDDSA_448_PRIVATE_BYTES]) {
     secret_scalar_ser[0] &= COFACTOR.wrapping_neg();
     // The field fills its bytes, so the top byte is cleared.
@@ -228,7 +214,7 @@ pub fn decaf_ed448_derive_public_key(
     clamp(&mut secret_scalar_ser);
 
     let mut secret_scalar = Scalar::decode_long(&secret_scalar_ser);
-    decaf_bzero(&mut secret_scalar_ser);
+    decaf_bzero!(secret_scalar_ser);
 
     // Since we are going to mul_by_cofactor during encoding, divide by it here.
     let mut c = 1;
@@ -237,9 +223,12 @@ pub fn decaf_ed448_derive_public_key(
         c <<= 1;
     }
 
-    let p = Point::precomputed_scalarmul(&Precomputed::BASE, &secret_scalar);
+    let mut p = Point::precomputed_scalarmul(&Precomputed::BASE, &secret_scalar);
 
-    p.point_mul_by_ratio_and_encode_like_eddsa()
+    let pubkey = p.point_mul_by_ratio_and_encode_like_eddsa();
+
+    decaf_bzero!(secret_scalar, p);
+    pubkey
 }
 
 fn decaf_ed448_sign_internal(
@@ -249,28 +238,28 @@ fn decaf_ed448_sign_internal(
     mode: Mode,
     context: &[u8],
 ) -> Result<Signature, SigningError> {
+    // The context is checked first, so that no secret is live when it is refused.
+    let dom = hash_init_with_dom(mode, context)?;
+
     // Schedule the secret key
     let mut expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(&privkey.0);
     let (secret_scalar_ser, seed) = expanded.split_at(DECAF_EDDSA_448_PRIVATE_BYTES);
     let mut clamped = [0; DECAF_EDDSA_448_PRIVATE_BYTES];
     clamped.copy_from_slice(secret_scalar_ser);
     clamp(&mut clamped);
-    let secret_scalar = Scalar::decode_long(&clamped);
-    decaf_bzero(&mut clamped);
+    let mut secret_scalar = Scalar::decode_long(&clamped);
+    decaf_bzero!(clamped);
 
     // Hash to create the nonce
-    let hash = hash_init_with_dom(mode, context).map(|mut hash| {
-        hash.update(seed);
-        hash.update(message);
-        hash
-    });
-    decaf_bzero(&mut expanded);
-    let hash = hash?;
+    let mut hash = dom.clone();
+    hash.update(seed);
+    hash.update(message);
+    decaf_bzero!(expanded);
 
     // Decode the nonce
     let mut nonce: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
-    let nonce_scalar = Scalar::decode_long(&nonce);
-    decaf_bzero(&mut nonce);
+    let mut nonce_scalar = Scalar::decode_long(&nonce);
+    decaf_bzero!(nonce);
 
     // Scalarmul to create the nonce-point
     let mut nonce_scalar_2 = nonce_scalar.halve();
@@ -280,22 +269,26 @@ fn decaf_ed448_sign_internal(
         c <<= 1;
     }
 
-    let p = Point::precomputed_scalarmul(&Precomputed::BASE, &nonce_scalar_2);
+    let mut p = Point::precomputed_scalarmul(&Precomputed::BASE, &nonce_scalar_2);
     let nonce_point = p.point_mul_by_ratio_and_encode_like_eddsa();
+    decaf_bzero!(p, nonce_scalar_2);
 
     // Compute the challenge
-    let mut hash = hash_init_with_dom(mode, context)?;
+    let mut hash = dom;
     hash.update(&nonce_point.0);
     hash.update(&pubkey.0);
     hash.update(message);
-    let challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
-    let challenge_scalar = Scalar::decode_long(&challenge);
+    let mut challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
+    let mut challenge_scalar = Scalar::decode_long(&challenge);
+    decaf_bzero!(challenge);
 
-    let challenge_scalar = challenge_scalar.mul(&secret_scalar);
-    let challenge_scalar = challenge_scalar.add(&nonce_scalar);
+    challenge_scalar = challenge_scalar.mul(&secret_scalar);
+    challenge_scalar = challenge_scalar.add(&nonce_scalar);
 
     let mut s = [0; DECAF_EDDSA_448_PRIVATE_BYTES];
     s[..SCALAR_SER_BYTES].copy_from_slice(&challenge_scalar.encode());
+
+    decaf_bzero!(secret_scalar, nonce_scalar, challenge_scalar);
     Ok(Signature { r: nonce_point, s })
 }
 
