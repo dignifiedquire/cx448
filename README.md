@@ -51,22 +51,6 @@ assert!(verifying_key.verify_raw(&signature, b"a message").is_ok());
 assert!(verifying_key.verify_raw(&signature, b"another message").is_err());
 ```
 
-Keys and signatures travel as bytes:
-
-```rust
-use cx448::{Signature, SigningKey, VerifyingKey};
-
-let signing_key = SigningKey::from(&[3; 57]);
-let public_key: [u8; 57] = signing_key.verifying_key().to_bytes();
-let signature: [u8; 114] = signing_key.sign_raw(b"a message").to_bytes();
-
-// The receiver decodes both. A public key that is not a point of the curve is an error.
-let verifying_key = VerifyingKey::from_bytes(&public_key)?;
-let signature = Signature::from_bytes(&signature);
-verifying_key.verify_raw(&signature, b"a message")?;
-# Ok::<(), cx448::SigningError>(())
-```
-
 ## Features
 
 All features are off by default.
