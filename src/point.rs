@@ -371,15 +371,18 @@ fn gf_batch_invert(out: &mut [FieldElement], input: &[FieldElement]) {
 
 /// Returns the points of `table` with `z = 1`.
 fn batch_normalize_niels<const N: usize>(table: &[PNiels; N]) -> [Niels; N] {
-    let zs = table.map(|pn| pn.z);
+    let mut zs = table.map(|pn| pn.z);
     let mut zis = [FieldElement::ZERO; N];
     gf_batch_invert(&mut zis, &zs);
 
-    array::from_fn(|i| Niels {
+    let out = array::from_fn(|i| Niels {
         a: table[i].a.mul(&zis[i]).strong_reduce(),
         b: table[i].b.mul(&zis[i]).strong_reduce(),
         c: table[i].c.mul(&zis[i]).strong_reduce(),
-    })
+    });
+
+    decaf_bzero!(zs, zis);
+    out
 }
 
 /// A table entry that [`constant_time_lookup`] can select.
@@ -1081,9 +1084,12 @@ impl Point {
             }
         }
 
-        Precomputed {
+        let out = Precomputed {
             table: batch_normalize_niels(&table),
-        }
+        };
+
+        decaf_bzero!(table, working, start, doubles);
+        out
     }
 
     /// Returns `scalar` times the point of `table`.
@@ -1273,7 +1279,7 @@ impl Point {
         }
 
         let mut tmp = working.point_double();
-        let twop = tmp.pt_to_pniels();
+        let mut twop = tmp.pt_to_pniels();
 
         tmp.add_pniels_to_pt(&output[0], ExtendedT::Compute);
         output[1] = tmp.pt_to_pniels();
@@ -1282,16 +1288,21 @@ impl Point {
             tmp.add_pniels_to_pt(&twop, ExtendedT::Compute);
             *entry = tmp.pt_to_pniels();
         }
+
+        decaf_bzero!(twop, tmp);
         output
     }
 
     /// Returns the odd multiples 1 to 63 of `base` with `z = 1`.
     pub fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
-        let tmp = Self::prepare_wnaf_table::<
+        let mut tmp = Self::prepare_wnaf_table::<
             DECAF_WNAF_FIXED_TABLE_BITS,
             { 1 << DECAF_WNAF_FIXED_TABLE_BITS },
         >(base);
-        batch_normalize_niels(&tmp)
+        let out = batch_normalize_niels(&tmp);
+
+        decaf_bzero!(tmp);
+        out
     }
 
     /// Returns `scalar1 * BASE + scalar2 * base2`. The time depends on all inputs.
@@ -1305,10 +1316,10 @@ impl Point {
         const NVAR: usize = SCALAR_BITS / (TABLE_BITS_VAR + 1) + 3;
         const NPRE: usize = SCALAR_BITS / (TABLE_BITS_PRE + 1) + 3;
 
-        let (control_pre, ncb_pre) = recode_wnaf::<TABLE_BITS_PRE, NPRE>(scalar1);
-        let (control_var, ncb_var) = recode_wnaf::<TABLE_BITS_VAR, NVAR>(scalar2);
+        let (mut control_pre, ncb_pre) = recode_wnaf::<TABLE_BITS_PRE, NPRE>(scalar1);
+        let (mut control_var, ncb_var) = recode_wnaf::<TABLE_BITS_VAR, NVAR>(scalar2);
 
-        let precmp_var =
+        let mut precmp_var =
             Self::prepare_wnaf_table::<TABLE_BITS_VAR, { 1 << TABLE_BITS_VAR }>(base2);
         let wnaf_base = &tables::PRECOMPUTED_WNAF;
 
@@ -1368,6 +1379,8 @@ impl Point {
 
         debug_assert!(contv == ncb_var);
         debug_assert!(contp == ncb_pre);
+
+        decaf_bzero!(control_var, control_pre, precmp_var);
         combo
     }
 
@@ -1413,6 +1426,14 @@ impl zeroize::Zeroize for Point {
 impl zeroize::Zeroize for XPrivateKey {
     fn zeroize(&mut self) {
         self.0.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for SmvtControl {
+    fn zeroize(&mut self) {
+        self.power.zeroize();
+        self.addend.zeroize();
     }
 }
 
