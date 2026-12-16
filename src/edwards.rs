@@ -25,7 +25,11 @@ use crate::{
 /// The coefficient `d` of the curve, RFC 8032, section 5.2.
 const EDWARDS_D: i32 = -39081;
 
-/// The bits of a window of the scalar multiplication, a choice of this crate.
+/// The bits of a digit of the scalar multiplication, `k` of Algorithm 14.82 in the Handbook of
+/// Applied Cryptography.
+///
+/// By Table 14.16 of the handbook a multiplication costs `2^k - 2 + 448 / k` additions: 126 for
+/// `k = 4` and 120 for `k = 5`, the minimum. Two digits of four bits fill a byte.
 const WINDOW_BITS: usize = 4;
 
 /// A point of the curve, in the extended coordinates of Hisil, Wong, Carter and Dawson.
@@ -165,6 +169,9 @@ impl EdwardsPoint {
     }
 
     /// Returns `self` times the little-endian integer `scalar`, in time independent of it.
+    ///
+    /// This is the left-to-right k-ary method, Algorithm 14.82 of the Handbook of Applied
+    /// Cryptography, with a lookup that reads every entry of the table.
     fn mul_bytes(&self, scalar: &[u8; SCALAR_SER_BYTES]) -> Self {
         let mut multiples = [Self::IDENTITY; 1 << WINDOW_BITS];
         let mut multiple = Self::IDENTITY;

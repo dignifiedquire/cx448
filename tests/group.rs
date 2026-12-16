@@ -16,6 +16,7 @@ use cx448::{
 };
 use hex_literal::hex;
 
+// The points of low order, `ED448_TORSION_SUBGROUP` of noble-curves.
 const ORDER_2: [u8; 57] = hex!(
     "feffffffffffffffffffffffffffffffffffffffffffffffffffffff
      feffffffffffffffffffffffffffffffffffffffffffffffffffffff00"

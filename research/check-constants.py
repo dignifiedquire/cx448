@@ -415,12 +415,22 @@ row(
     )
     == ENCODED,
 )
+HAC = __import__("subprocess").run(
+    ["pdftotext", "-layout", str(PAPERS / "menezes-1996-hac-chapter-14.pdf"), "-"],
+    capture_output=True,
+    check=True,
+    text=True,
+).stdout
+ADDITIONS = {k: 2**k - 2 + -(-448 // k) for k in (3, 4, 5, 6)}
 row(
     "WINDOW_BITS",
     "edwards.rs",
-    "window of 4 bits",
-    "a choice of this crate, with no outside source",
-    number("edwards.rs", "WINDOW_BITS") == 4,
+    "digits of 4 bits: 126 additions, against the minimum of 120 at 5 bits, so that two digits fill a byte",
+    "Handbook of Applied Cryptography [HAC], Algorithm 14.82 and Table 14.16",
+    number("edwards.rs", "WINDOW_BITS") == 4
+    and "14.82 Algorithm Left-to-right k-ary exponentiation" in HAC
+    and "Table 14.16" in HAC
+    and ADDITIONS == {3: 156, 4: 126, 5: 120, 6: 137},
 )
 
 # The traits of ff.
@@ -537,6 +547,103 @@ for claim, where, source, holds in ASSUMPTIONS:
     assert holds, claim
 
 
+# The test vectors: every fixed value of the tests must appear in a published source.
+import base64
+import subprocess
+
+
+def git_show(repo, path):
+    return subprocess.run(
+        ["git", "-C", str(ROOT / "research" / "refs" / repo), "show", f"HEAD:{path}"],
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+
+
+WYCHEPROOF = ROOT / "thirdparty" / "wycheproof" / "testvectors_v1"
+VECTOR_SOURCES = {
+    "RFC 7748, section 5.2 and 6.2": squash(RFC7748).lower(),
+    "RFC 8032, sections 7.4 and 7.5": squash(RFC8032).lower(),
+    "RFC 9496, appendix B": squash(RFC9496).lower(),
+    "Wycheproof `ed448_test.json` and `x448_test.json`": (
+        read(WYCHEPROOF / "ed448_test.json") + read(WYCHEPROOF / "x448_test.json")
+    ).lower(),
+    "noble-curves `src/ed448.ts`, `ED448_TORSION_SUBGROUP`": read(
+        ROOT / "research" / "refs" / "noble-curves" / "src" / "ed448.ts"
+    ).lower(),
+    "RustCrypto `ed448-goldilocks/src/edwards/affine.rs`, `CompressedEdwardsY::GENERATOR`": bytes(
+        integers(
+            re.search(
+                r"pub const GENERATOR: Self = Self\(\[(.*?)\]\);",
+                read(
+                    ROOT / "research" / "refs" / "rustcrypto-elliptic-curves" / "ed448-goldilocks"
+                    / "src" / "edwards" / "affine.rs"
+                ),
+                re.S,
+            ).group(1)
+        )
+    ).hex(),
+    "SafeCurves, the proofs of l and of two factors of l - 1": "".join(
+        read(path) for path in sorted(PAPERS.glob("safecurves-proof-*.html"))
+    ),
+}
+TEST_FILES = sorted(
+    list((ROOT / "tests").glob("*.rs")) + list(SRC.rglob("tests.rs")) + list(SRC.rglob("tests/*.rs"))
+)
+VECTORS = {}
+for path in TEST_FILES:
+    text = path.read_text()
+    name = str(path.relative_to(ROOT))
+    literals = [
+        re.sub(r"[^0-9a-fA-F]", "", match).lower()
+        for match in re.findall(r'hex!\(\s*((?:"[^"]*"\s*)+)\)', text)
+    ]
+    literals += re.findall(r'"(\d{20,})"', text)
+    for literal in literals:
+        if not literal:
+            continue
+        found = [source for source, body in VECTOR_SOURCES.items() if literal in body]
+        assert found, f"{name}: a value has no published source: {literal[:40]}..."
+        VECTORS.setdefault((name, found[0]), 0)
+        VECTORS[(name, found[0])] += 1
+
+# The small factors of l - 1 need no source: each divides l - 1 and is prime by trial division.
+for factor in L_MINUS_ONE_FACTORS[:7]:
+    assert (L - 1) % factor == 0 and all(factor % n for n in range(2, int(factor**0.5) + 1))
+
+EVPPKEY = git_show("openssl", "test/recipes/30-test_evp_data/evppkey_ecx.txt")
+
+
+def openssl_pem(label, name):
+    match = re.search(r"%s\s*=\s*%s\n-----BEGIN [A-Z ]+-----\n(.*?)-----END" % (label, name), EVPPKEY, re.S)
+    return base64.b64decode(match.group(1))
+
+
+DATA = ROOT / "tests" / "data"
+FILES = [
+    (
+        "tests/data/ed448-pkcs8-v1.der",
+        "OpenSSL `test/recipes/30-test_evp_data/evppkey_ecx.txt`, `PrivateKey=ED448-1`",
+        (DATA / "ed448-pkcs8-v1.der").read_bytes() == openssl_pem("PrivateKey", "ED448-1"),
+    ),
+    (
+        "tests/data/ed448-spki.der",
+        "OpenSSL `test/recipes/30-test_evp_data/evppkey_ecx.txt`, `PublicKey=ED448-1-PUBLIC`",
+        (DATA / "ed448-spki.der").read_bytes() == openssl_pem("PublicKey", "ED448-1-PUBLIC"),
+    ),
+    (
+        "tests/data/ed448-pkcs8-v2-constructed.der",
+        "**no published source**: built by `research/gen-pkcs8-vectors.py` from the two files above "
+        "as a `OneAsymmetricKey` of RFC 5958, and accepted by OpenSSL 3.5 and 4.1",
+        (DATA / "ed448-pkcs8-v2-constructed.der").read_bytes()[-57:]
+        == (DATA / "ed448-spki.der").read_bytes()[-57:],
+    ),
+]
+for name, source, holds in FILES:
+    assert holds, name
+assert sorted(p.name for p in DATA.iterdir()) == sorted(pathlib.Path(n).name for n, *_ in FILES)
+
 def declared_constants():
     names = set()
     for path in SRC.rglob("*.rs"):
@@ -601,6 +708,25 @@ lines += ["", "## Assumptions", "", "| Assumption | Where | Source |", "|---|---
 lines += [f"| {c} | `src/{w}` | {s} |" for c, w, s, _ in ASSUMPTIONS]
 lines += [
     "",
+    "## Test vectors",
+    "",
+    "Every hexadecimal value and every long decimal number in the tests appears verbatim in the",
+    "source named here. Values such as `[0x42; 56]` are arbitrary inputs with no expected output",
+    "attached. Property tests compare with fiat-crypto and num-bigint, not with fixed values.",
+    "",
+    "| Test file | Source | Values |",
+    "|---|---|---:|",
+]
+lines += [f"| `{name}` | {source} | {count} |" for (name, source), count in sorted(VECTORS.items())]
+lines += [
+    "| `tests/*.rs`, `src/*/tests/wycheproof.rs` | Wycheproof, submodule `thirdparty/wycheproof`, read at run time | all |",
+    "",
+    "| Data file | Source |",
+    "|---|---|",
+]
+lines += [f"| `{name}` | {source} |" for name, source, _ in FILES]
+lines += [
+    "",
     "## Constants derived in place",
     "",
     "| Constant | What it is |",
@@ -613,4 +739,7 @@ if "--write" in sys.argv:
     (ROOT / "research" / "SOURCES.md").write_text(text)
 else:
     assert (ROOT / "research" / "SOURCES.md").read_text() == text, "research/SOURCES.md is stale"
-print(f"{len(ROWS)} constants and {len(ASSUMPTIONS)} assumptions match their sources")
+print(
+    f"{len(ROWS)} constants, {len(ASSUMPTIONS)} assumptions and {sum(VECTORS.values())} test values"
+    " match their sources"
+)

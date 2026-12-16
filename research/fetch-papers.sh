@@ -49,4 +49,5 @@ curl -fsSL -A 'curl/8' -o 'papers/safecurves-verify.html' 'https://safecurves.cr
 curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order.html' 'https://safecurves.cr.yp.to/proof/181709681073901722637330951972001133588410340171829515070372549795146003961539585716195755291692375963310293709091662304773755859649779.html'
 curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order-factor-248-bit.html' 'https://safecurves.cr.yp.to/proof/547972593843380542316719287015009101629889568888367769396279985548530313239.html'
 curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order-factor-103-bit.html' 'https://safecurves.cr.yp.to/proof/6730519843040614479184435237013.html'
+curl -fsSL -A 'curl/8' -o 'papers/menezes-1996-hac-chapter-14.pdf' 'https://cacr.uwaterloo.ca/hac/about/chap14.pdf'
 (cd papers && shasum -a 256 -c ../papers.sha256)

@@ -612,6 +612,14 @@ No paper was found that applies a constant-time verification tool specifically t
 
 ---
 
+### [HAC] Menezes, van Oorschot, Vanstone, "Handbook of Applied Cryptography", chapter 14 (1996)
+
+- URL: https://cacr.uwaterloo.ca/hac/about/chap14.pdf
+- Local file: `papers/menezes-1996-hac-chapter-14.pdf`, checksum in `papers.sha256`
+- Read: section 14.6.1, Algorithms 14.82 to 14.85 and Table 14.16.
+- Notes: Algorithm 14.82 is the left-to-right k-ary exponentiation, also called the window method: precompute g^i for i below 2^k, then for each k-bit digit square k times and multiply by the table entry. Table 14.16 gives its cost as 2^k - 3 multiplications and one squaring for the table and one multiplication per digit. The text states that the best k depends on the length of the exponent.
+- Used in cx448: the multiplication of `EdwardsPoint` (`src/edwards.rs`, `mul_bytes`) is Algorithm 14.82 in additive notation, with a table lookup that reads every entry. For 448 bits and an addition per digit, the count 2^k - 2 + ceil(448 / k) is 156, 126, 120 and 137 for k = 3, 4, 5 and 6. The code uses k = 4, six additions above the minimum, because two digits then fill a byte. Row in `SOURCES.md`.
+
 ### [SafeCurves] Bernstein, Lange, "SafeCurves: choosing safe curves for elliptic-curve cryptography" (2013 onwards)
 
 - URL: https://safecurves.cr.yp.to/ (pages `transfer.html`, `verify.html` and `proof/<prime>.html`)

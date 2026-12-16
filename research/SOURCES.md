@@ -44,7 +44,7 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 | `AffinePoint::GENERATOR` | `src/edwards.rs` | the base point B, as x and y | RFC 8032, section 5.2, table 2, row B |
 | `EdwardsPoint::GENERATOR, t` | `src/edwards.rs` | x * y of the base point | defined by the extended coordinates of [HWCD08], section 3 |
 | `CompressedEdwardsY::GENERATOR` | `src/edwards.rs` | the 57 bytes of the base point | RFC 8032, section 5.2.2, applied to row B |
-| `WINDOW_BITS` | `src/edwards.rs` | window of 4 bits | a choice of this crate, with no outside source |
+| `WINDOW_BITS` | `src/edwards.rs` | digits of 4 bits: 126 additions, against the minimum of 120 at 5 bits, so that two digits fill a byte | Handbook of Applied Cryptography [HAC], Algorithm 14.82 and Table 14.16 |
 | `TWO_INV` | `src/scalars/ff.rs` | (l + 1) / 2 | definition of `ff::PrimeField::TWO_INV`, from l of RFC 8032 |
 | `MINUS_ONE, ROOT_OF_UNITY, ROOT_OF_UNITY_INV, S` | `src/scalars/ff.rs` | l - 1, the element of order 2, with S = 1 because l - 1 = 2 * odd | definition of `ff::PrimeField`, from l of RFC 8032 |
 | `SQRT_EXPONENT` | `src/scalars/ff.rs` | (l + 1) / 4, the exponent of a square root for l = 3 mod 4 | the method RFC 8032, section 5.2.3, uses for p; l from RFC 8032 |
@@ -64,6 +64,39 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 | The map to Curve448 is u = y^2 / x^2. | `src/edwards.rs, `to_montgomery`; point.rs` | RFC 7748, section 4.2, the 4-isogeny from edwards448. |
 | The scalars act as a field only on the subgroup of order l. | `src/edwards/subgroup.rs, edwards/group.rs` | RFC 7748, section 4.2: the curve has cofactor 4. Cremers and Jackson 2019 [CJ19] and Hamburg 2015 [Ham15d] treat the consequences. The unit tests show a failing case. |
 | Ed448 verification multiplies by the cofactor. | `src/eddsa.rs, `decaf_ed448_verify`` | RFC 8032, section 5.2.7; Cinal and Sobolewski 2025 [CS25], section III, on verification through the isogeny. |
+
+## Test vectors
+
+Every hexadecimal value and every long decimal number in the tests appears verbatim in the
+source named here. Values such as `[0x42; 56]` are arbitrary inputs with no expected output
+attached. Property tests compare with fiat-crypto and num-bigint, not with fixed values.
+
+| Test file | Source | Values |
+|---|---|---:|
+| `src/eddsa/tests/vectors.rs` | RFC 7748, section 5.2 and 6.2 | 2 |
+| `src/eddsa/tests/vectors.rs` | RFC 8032, sections 7.4 and 7.5 | 42 |
+| `src/eddsa/tests/vectors.rs` | Wycheproof `ed448_test.json` and `x448_test.json` | 1 |
+| `src/edwards/tests.rs` | Wycheproof `ed448_test.json` and `x448_test.json` | 2 |
+| `src/edwards/tests.rs` | noble-curves `src/ed448.ts`, `ED448_TORSION_SUBGROUP` | 2 |
+| `src/elligator/tests/vectors.rs` | RFC 9496, appendix B | 14 |
+| `src/point/tests.rs` | RFC 7748, section 5.2 and 6.2 | 13 |
+| `src/point/tests.rs` | RustCrypto `ed448-goldilocks/src/edwards/affine.rs`, `CompressedEdwardsY::GENERATOR` | 1 |
+| `src/point/tests/vectors.rs` | RFC 7748, section 5.2 and 6.2 | 2 |
+| `src/point/tests/vectors.rs` | RFC 9496, appendix B | 39 |
+| `src/scalar/tests.rs` | RFC 8032, sections 7.4 and 7.5 | 1 |
+| `tests/decaf448.rs` | RFC 8032, sections 7.4 and 7.5 | 1 |
+| `tests/ed448_pkcs8.rs` | RFC 8032, sections 7.4 and 7.5 | 2 |
+| `tests/ff.rs` | RFC 8032, sections 7.4 and 7.5 | 1 |
+| `tests/ff.rs` | SafeCurves, the proofs of l and of two factors of l - 1 | 2 |
+| `tests/group.rs` | noble-curves `src/ed448.ts`, `ED448_TORSION_SUBGROUP` | 1 |
+| `tests/x448.rs` | RFC 7748, section 5.2 and 6.2 | 5 |
+| `tests/*.rs`, `src/*/tests/wycheproof.rs` | Wycheproof, submodule `thirdparty/wycheproof`, read at run time | all |
+
+| Data file | Source |
+|---|---|
+| `tests/data/ed448-pkcs8-v1.der` | OpenSSL `test/recipes/30-test_evp_data/evppkey_ecx.txt`, `PrivateKey=ED448-1` |
+| `tests/data/ed448-spki.der` | OpenSSL `test/recipes/30-test_evp_data/evppkey_ecx.txt`, `PublicKey=ED448-1-PUBLIC` |
+| `tests/data/ed448-pkcs8-v2-constructed.der` | **no published source**: built by `research/gen-pkcs8-vectors.py` from the two files above as a `OneAsymmetricKey` of RFC 5958, and accepted by OpenSSL 3.5 and 4.1 |
 
 ## Constants derived in place
 

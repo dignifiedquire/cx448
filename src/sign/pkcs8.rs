@@ -57,18 +57,17 @@ impl TryFrom<PrivateKeyInfoRef<'_>> for SigningKey {
 
 #[cfg(feature = "alloc")]
 impl EncodePrivateKey for SigningKey {
-    /// Returns the key as a `OneAsymmetricKey` with its public key.
+    /// Returns the key as a `PrivateKeyInfo` without its public key, the form OpenSSL writes.
     fn to_pkcs8_der(&self) -> pkcs8::Result<SecretDocument> {
         let mut private_key = [0; 59];
         let (header, secret) = private_key.split_at_mut(CURVE_PRIVATE_KEY_HEADER.len());
         header.copy_from_slice(&CURVE_PRIVATE_KEY_HEADER);
         secret.copy_from_slice(self.as_bytes());
 
-        let public_key = self.verifying_key();
         let info = PrivateKeyInfoRef {
             algorithm: ED448_ALGORITHM_ID,
             private_key: OctetStringRef::new(&private_key)?,
-            public_key: Some(BitStringRef::new(0, public_key.as_bytes())?),
+            public_key: None,
         };
         let document = SecretDocument::encode_msg(&info);
 

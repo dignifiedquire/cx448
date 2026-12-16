@@ -171,7 +171,8 @@ fn direct_scalarmul_replaces_an_invalid_base_by_the_generator() {
     assert!(bool::from(scaled.is_none()));
 }
 
-/// The encoding of the base point of RFC 8032, section 5.2.
+/// The encoding of the base point of RFC 8032, section 5.2, `CompressedEdwardsY::GENERATOR` of
+/// RustCrypto's `ed448-goldilocks`.
 const EDDSA_BASE: [u8; 57] = hex!(
     "14fa30f25b790898adc8d74e2c13bdfdc4397ce61cffd33ad7c2a0051e9c"
     "78874098a36c7373ea4b62c7c9563720768824bcb66e71463f6900"

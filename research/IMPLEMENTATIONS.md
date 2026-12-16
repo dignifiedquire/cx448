@@ -21,7 +21,7 @@ All references are `PREFIX/path:line`.
 | `NO` | `research/refs/noble-curves/src` | `17d2df9` |
 | `LE` | `research/refs/curve448-lean` | `0572fbc` |
 | `OLD` | `cx448` at git commit `58785c9`, directory `src/` (the code being replaced) | `58785c9` |
-| `RC` | `elliptic-curves-448/ed448-goldilocks/src` | `42d76c29` |
+| `RC` | `research/refs/rustcrypto-elliptic-curves/ed448-goldilocks/src` | `42d76c29` |
 | `RX` | `elliptic-curves-448/x448/src` | `42d76c29` |
 
 `OLD` needs a remark. During this study the `cx448` working tree moved to branch `rewrite` at `402df5e`, and the old `src/` tree is no longer in the working directory. Every `OLD` reference is therefore to `git show 58785c9:src/<path>`.

@@ -1,4 +1,4 @@
-//! The PKCS#8 and SPKI encodings of Ed448 keys, against files that OpenSSL accepts.
+//! The PKCS#8 and SPKI encodings of Ed448 keys, against the key files of OpenSSL's test data.
 
 #![cfg(feature = "pkcs8")]
 
@@ -18,9 +18,12 @@ const PUBLIC_KEY: [u8; 57] = hex!(
     "edf124769b46c7061bd6783df1e50f6cd1fa1abeafe8256180"
 );
 
+// `ED448-1` and `ED448-1-PUBLIC` of OpenSSL's `evppkey_ecx.txt`.
 const PKCS8_V1: &[u8] = include_bytes!("data/ed448-pkcs8-v1.der");
-const PKCS8_V2: &[u8] = include_bytes!("data/ed448-pkcs8-v2.der");
 const SPKI: &[u8] = include_bytes!("data/ed448-spki.der");
+// No published file has the public key inside. `research/gen-pkcs8-vectors.py` builds this one
+// from the two above and keeps it only if OpenSSL accepts it.
+const PKCS8_V2: &[u8] = include_bytes!("data/ed448-pkcs8-v2-constructed.der");
 
 fn replaced(der: &[u8], index: usize, byte: u8) -> Vec<u8> {
     let mut der = der.to_vec();
@@ -103,12 +106,12 @@ mod encoding {
         pkcs8::{EncodePrivateKey, EncodePublicKey},
     };
 
-    use super::{PKCS8_V2, SECRET_KEY, SPKI};
+    use super::{PKCS8_V1, SECRET_KEY, SPKI};
 
     #[test]
-    fn a_private_key_encodes_with_its_public_key() {
+    fn a_private_key_encodes_as_openssl_writes_it() {
         let key = SigningKey::from(&SECRET_KEY);
-        assert_eq!(key.to_pkcs8_der().unwrap().as_bytes(), PKCS8_V2);
+        assert_eq!(key.to_pkcs8_der().unwrap().as_bytes(), PKCS8_V1);
     }
 
     #[test]
