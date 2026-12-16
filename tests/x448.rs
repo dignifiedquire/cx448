@@ -5,12 +5,13 @@
     reason = "the loader of the test vectors runs only inside tests"
 )]
 
+use std::fs::File;
+
 use cx448::x448::{
     EphemeralSecret, PublicKey, StaticSecret, X448_BASEPOINT_BYTES, x448, x448_unchecked,
 };
 use hex_literal::hex;
 use serde::Deserialize;
-use std::fs::File;
 
 const ALICE_SECRET: [u8; 56] = hex!(
     "9a8f4925d1519f5775cf46b04b5800d4ee9ee8bae8bc5565d498c28d"

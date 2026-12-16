@@ -1,0 +1,13 @@
+[advisories]
+yanked = "deny"
+
+[bans]
+multiple-versions = "deny"
+
+[licenses]
+allow = [
+  "Apache-2.0",
+  "MIT",
+  # subtle carries it.
+  "BSD-3-Clause",
+]

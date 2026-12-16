@@ -1,0 +1,196 @@
+# Use cargo-make to run tasks here: https://crates.io/crates/cargo-make
+
+[env]
+# The target of `no-std`, `test-target` and `test-cross`. CI sets it per job.
+TARGET = { value = "thumbv7em-none-eabi", condition = { env_not_set = ["TARGET"] } }
+# Several analyses at once exceed the memory of a hosted runner.
+CHECKCT_JOBS = { value = "1", condition = { env_not_set = ["CHECKCT_JOBS"] } }
+RUSTFMT_CONFIG = "imports_granularity=Crate,group_imports=StdExternalCrate,reorder_imports=true,format_code_in_doc_comments=true"
+# The cfg that selects the limbs of 28 bits on a 64-bit host.
+LIMBS32 = "--cfg cpubits=\"32\""
+
+# rustfmt does not find the field backends, which a macro declares, so each
+# formatting task names them as well.
+[tasks.format]
+clear = true
+script_runner = "@shell"
+script = '''
+cargo fmt --all -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
+rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+'''
+
+[tasks.format-check]
+clear = true
+script_runner = "@shell"
+script = '''
+cargo fmt --all --check -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
+rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+'''
+
+[tasks.clippy]
+clear = true
+dependencies = ["clippy-all-features", "clippy-each-feature", "clippy-limbs32", "clippy-pinned"]
+
+[tasks.clippy-all-features]
+clear = true
+command = "cargo"
+args = ["clippy", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"]
+
+# Every feature alone, and none.
+[tasks.clippy-each-feature]
+clear = true
+command = "cargo"
+args = ["hack", "clippy", "--locked", "--all-targets", "--each-feature", "--", "-D", "warnings"]
+
+[tasks.clippy-limbs32]
+clear = true
+command = "cargo"
+args = ["clippy", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"]
+env = { RUSTFLAGS = "${LIMBS32}", CARGO_TARGET_DIR = "target/limbs32" }
+
+# The clippy version of CI, which is pinned so that a new release cannot break it.
+[tasks.clippy-pinned]
+clear = true
+toolchain = "1.89"
+command = "cargo"
+args = ["clippy", "--locked", "--all-targets", "--all-features", "--", "-D", "warnings"]
+
+[tasks.test]
+clear = true
+dependencies = ["test-all-features", "test-limbs32"]
+
+[tasks.test-all-features]
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--all-features"]
+
+[tasks.test-limbs32]
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--all-features"]
+env = { RUSTFLAGS = "${LIMBS32}", CARGO_TARGET_DIR = "target/limbs32" }
+
+# nextest does not run doctests, so this is the one place cargo test is right.
+[tasks.test-doc]
+clear = true
+command = "cargo"
+args = ["test", "--locked", "--doc", "--all-features"]
+
+# Every combination of the features.
+[tasks.hack]
+clear = true
+command = "cargo"
+args = ["hack", "check", "--locked", "--all-targets", "--feature-powerset"]
+
+[tasks.doc]
+clear = true
+command = "cargo"
+args = ["doc", "--locked", "--all-features", "--no-deps"]
+env = { RUSTDOCFLAGS = "-D warnings" }
+
+[tasks.bench]
+clear = true
+description = "Run the criterion benchmarks"
+command = "cargo"
+args = ["bench", "--locked", "--features", "hazmat"]
+
+[tasks.bench-compile]
+clear = true
+description = "Build the benchmarks without running them"
+command = "cargo"
+args = ["bench", "--locked", "--features", "hazmat", "--no-run"]
+
+# Builds every feature alone for TARGET, which has no std and no allocator.
+[tasks.no-std]
+clear = true
+command = "cargo"
+args = ["hack", "build", "--locked", "--release", "--target", "${TARGET}", "--each-feature"]
+
+# Runs the tests for TARGET, which the host can execute.
+[tasks.test-target]
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--all-features", "--target", "${TARGET}"]
+
+# Runs the tests for TARGET under emulation. Needs `cross`.
+[tasks.test-cross]
+clear = true
+command = "cross"
+args = ["test", "--locked", "--release", "--all-features", "--target", "${TARGET}"]
+
+# Runs the tests as WebAssembly in wasmtime, which sees the whole file system so that
+# the tests can read their vectors. Needs the target wasm32-wasip1 and `wasmtime`.
+[tasks.test-wasm]
+clear = true
+command = "cargo"
+args = ["test", "--locked", "--all-features", "--target", "wasm32-wasip1", "--lib", "--tests"]
+env = { CARGO_TARGET_WASM32_WASIP1_RUNNER = "wasmtime run --dir /::/" }
+
+[tasks.deny]
+clear = true
+command = "cargo"
+args = ["deny", "--locked", "--all-features", "check", "-D", "warnings"]
+
+# Analyses the compiled code of every operation on secrets for constant time. Needs
+# cargo-checkct and BINSEC, and takes minutes, so it is not part of `check`.
+[tasks.checkct]
+clear = true
+command = "cargo-checkct"
+args = ["run", "--dir", ".", "--timeout", "120", "--jobs", "${CHECKCT_JOBS}", "--checks", "control-flow,memory-access,dividend,divisor"]
+
+# Audits the GitHub workflows, with the rules of .github/zizmor.yaml. It names the
+# directory, because some versions of zizmor also audit the workflows of submodules.
+[tasks.zizmor]
+clear = true
+command = "zizmor"
+args = ["--offline", "--config", ".github/zizmor.yaml", ".github"]
+
+[tasks.typos]
+clear = true
+command = "typos"
+
+# Checks the crate on the toolchain of `rust-version`. The toolchain must be installed.
+[tasks.msrv]
+clear = true
+script_runner = "@duckscript"
+script = '''
+meta = exec --fail-on-error cargo metadata --locked --no-deps --format-version 1
+root = json_parse --collection ${meta.stdout}
+packages = map_get ${root} packages
+for package in ${packages}
+    msrv = map_get ${package} rust_version
+end
+if is_empty ${msrv}
+    assert_fail "the manifest has no rust-version"
+end
+exec --fail-on-error cargo +${msrv} check --locked --all-targets --all-features
+'''
+
+# Checks every constant, assumption and test vector against its stored source, and
+# reruns the generators. Needs research/papers and research/refs, which are not in the
+# repository.
+[tasks.sources]
+clear = true
+command = "python3"
+args = ["research/check-constants.py"]
+
+[tasks.check]
+clear = true
+dependencies = [
+  "format-check",
+  "clippy",
+  "test",
+  "test-doc",
+  "hack",
+  "doc",
+  "bench-compile",
+  "no-std",
+  "deny",
+  "typos",
+  "zizmor",
+  "msrv",
+  "sources",
+]
+
+[tasks.default]
+alias = "check"

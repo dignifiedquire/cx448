@@ -1,6 +1,6 @@
-use crate::rng::{PrivateRng, PublicRng};
-use checkct_macros::checkct;
 use core::hint::black_box;
+
+use checkct_macros::checkct;
 use cx448::{
     CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
     eddsa::{
@@ -16,6 +16,8 @@ use cx448::{
     },
     scalar::Scalar,
 };
+
+use crate::rng::{PrivateRng, PublicRng};
 
 fn secret_bytes<const N: usize>() -> [u8; N] {
     let mut bytes = [0; N];

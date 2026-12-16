@@ -43,7 +43,8 @@ fiat-crypto = { version = "0.3", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
 hex-literal = "1"
 num-bigint = "0.4"
-proptest = "1"
+# Without the `fork` feature, whose dependencies do not build for WebAssembly.
+proptest = { version = "1", default-features = false, features = ["bit-set", "std"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 

@@ -3,8 +3,8 @@
 #[cfg(feature = "group")]
 mod group;
 
-use core::error::Error;
 use core::{
+    error::Error,
     fmt::{self, Debug, Formatter},
     iter::Sum,
     ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign},

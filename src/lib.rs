@@ -33,13 +33,10 @@ mod sign;
 pub mod x448;
 
 pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
-pub use edwards::subgroup::EdwardsSubgroupPoint;
-pub use edwards::{AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint};
-pub use scalars::{
-    DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
-};
-
 pub use eddsa::SigningError;
+pub use edwards::{
+    AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint, subgroup::EdwardsSubgroupPoint,
+};
 #[cfg(feature = "ff")]
 pub use ff;
 #[cfg(feature = "group")]
@@ -48,6 +45,9 @@ pub use group;
 pub use pkcs8;
 #[cfg(feature = "ff")]
 pub use repr::ByteRepr;
+pub use scalars::{
+    DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
+};
 pub use shake;
 #[cfg(feature = "pkcs8")]
 pub use sign::pkcs8::{ED448_ALGORITHM_ID, ED448_ALGORITHM_OID};

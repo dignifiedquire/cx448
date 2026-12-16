@@ -8,6 +8,8 @@
 #[path = "../src/eddsa/tests/vectors.rs"]
 mod vectors;
 
+use std::fs::File;
+
 use cx448::{
     EdwardsScalarBytes, SecretKey, Signature, SigningError, SigningKey, VerifyingKey,
     shake::{
@@ -16,7 +18,6 @@ use cx448::{
     },
 };
 use serde::Deserialize;
-use std::fs::File;
 use vectors::VECTORS;
 
 #[derive(Deserialize)]
