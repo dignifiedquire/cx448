@@ -75,6 +75,20 @@ fn field_x4(c: &mut Criterion) {
     let b = [40, 41, 42, 43].map(|seed| FieldElement::deserialize_reduce(&bytes(seed)));
     let (a4, b4) = (FieldElementX4::new(&a, avx2), FieldElementX4::new(&b, avx2));
     let mut group = c.benchmark_group("field x4");
+    group.bench_function("copy, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x);
+            x
+        });
+    });
+    group.bench_function("copy, four scalar", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = array::from_fn(|k| black_box(x[k]));
+            x
+        });
+    });
     group.bench_function("mul, four-way", |bench| {
         let mut x = a4;
         bench.iter(|| {
