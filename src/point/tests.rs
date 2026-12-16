@@ -9,13 +9,14 @@ use subtle::Choice;
 use hex_literal::hex;
 
 use super::{
-    DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, Point, Precomputed, TWISTED_D,
-    XCoordinate, XPrivateKey, decaf_ed448_convert_public_key_to_x448, decaf_x448,
-    decaf_x448_derive_public_key, decaf_x448_generate_key, gf_batch_invert, tables,
+    DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point, Precomputed,
+    TWISTED_D, XCoordinate, XPrivateKey, constant_time_insert, constant_time_lookup,
+    decaf_ed448_convert_public_key_to_x448, decaf_x448, decaf_x448_derive_public_key,
+    decaf_x448_generate_key, gf_batch_invert, tables,
 };
 use crate::{
-    field::FieldElement,
-    scalar::{SCALAR_SER_BYTES, Scalar},
+    field::{FieldElement, SER_BYTES},
+    scalar::{SCALAR_SER_BYTES, Scalar, Word},
 };
 
 fn scalar() -> impl Strategy<Value = Scalar> {
@@ -57,6 +58,128 @@ fn x448_public_key(scalar: &[u8; 56]) -> [u8; 56] {
 
 fn allow_identity() -> Identity {
     Identity::Allow
+}
+
+const TABLE_SIZE: usize = 16;
+const LIMB_MASK: u64 = (1 << 56) - 1;
+
+fn setup_element(tag: u64) -> FieldElement {
+    FieldElement::literal(array::from_fn(|limb| LIMB_MASK ^ ((tag << 8) | (limb as u64 + 1))))
+}
+
+fn setup_point(entry: u64) -> Point {
+    Point {
+        x: setup_element(4 * entry + 1),
+        y: setup_element(4 * entry + 2),
+        z: setup_element(4 * entry + 3),
+        t: setup_element(4 * entry + 4),
+    }
+}
+
+fn setup_pniels(entry: u64) -> PNiels {
+    let p = setup_point(entry);
+    PNiels {
+        a: p.x,
+        b: p.y,
+        c: p.z,
+        z: p.t,
+    }
+}
+
+fn setup_niels(entry: u64) -> Niels {
+    let p = setup_point(entry);
+    Niels {
+        a: p.x,
+        b: p.y,
+        c: p.z,
+    }
+}
+
+fn point_bytes(p: &Point) -> [[u8; SER_BYTES]; 4] {
+    [p.x, p.y, p.z, p.t].map(|element| element.serialize())
+}
+
+fn pniels_bytes(pn: &PNiels) -> [[u8; SER_BYTES]; 4] {
+    [pn.a, pn.b, pn.c, pn.z].map(|element| element.serialize())
+}
+
+fn niels_bytes(n: &Niels) -> [[u8; SER_BYTES]; 3] {
+    [n.a, n.b, n.c].map(|element| element.serialize())
+}
+
+fn indices_past_the_table() -> [Word; 4] {
+    let size = TABLE_SIZE as Word;
+    [size, size + 1, 1 << (Word::BITS - 1), Word::MAX]
+}
+
+#[test]
+fn lookup_returns_the_entry_at_each_index() {
+    let points: [Point; TABLE_SIZE] = array::from_fn(|i| setup_point(i as u64));
+    let pniels: [PNiels; TABLE_SIZE] = array::from_fn(|i| setup_pniels(i as u64));
+    let niels: [Niels; TABLE_SIZE] = array::from_fn(|i| setup_niels(i as u64));
+    for i in 0..TABLE_SIZE {
+        let idx = i as Word;
+        assert_eq!(
+            point_bytes(&constant_time_lookup(&points, idx)),
+            point_bytes(&points[i])
+        );
+        assert_eq!(
+            pniels_bytes(&constant_time_lookup(&pniels, idx)),
+            pniels_bytes(&pniels[i])
+        );
+        assert_eq!(
+            niels_bytes(&constant_time_lookup(&niels, idx)),
+            niels_bytes(&niels[i])
+        );
+    }
+}
+
+#[test]
+fn lookup_returns_the_zero_entry_past_the_table() {
+    let points: [Point; TABLE_SIZE] = array::from_fn(|i| setup_point(i as u64));
+    let pniels: [PNiels; TABLE_SIZE] = array::from_fn(|i| setup_pniels(i as u64));
+    let niels: [Niels; TABLE_SIZE] = array::from_fn(|i| setup_niels(i as u64));
+    for idx in indices_past_the_table() {
+        assert_eq!(
+            point_bytes(&constant_time_lookup(&points, idx)),
+            [[0; SER_BYTES]; 4]
+        );
+        assert_eq!(
+            pniels_bytes(&constant_time_lookup(&pniels, idx)),
+            [[0; SER_BYTES]; 4]
+        );
+        assert_eq!(
+            niels_bytes(&constant_time_lookup(&niels, idx)),
+            [[0; SER_BYTES]; 3]
+        );
+    }
+}
+
+#[test]
+fn insert_writes_only_the_entry_at_each_index() {
+    let points: [Point; TABLE_SIZE] = array::from_fn(|i| setup_point(i as u64));
+    let elem = setup_point(TABLE_SIZE as u64);
+    for i in 0..TABLE_SIZE {
+        let mut table = points;
+        constant_time_insert(&mut table, &elem, i as Word);
+        for (j, (entry, original)) in table.iter().zip(&points).enumerate() {
+            let expected = if j == i { &elem } else { original };
+            assert_eq!(point_bytes(entry), point_bytes(expected));
+        }
+    }
+}
+
+#[test]
+fn insert_writes_nothing_past_the_table() {
+    let points: [Point; TABLE_SIZE] = array::from_fn(|i| setup_point(i as u64));
+    let elem = setup_point(TABLE_SIZE as u64);
+    for idx in indices_past_the_table() {
+        let mut table = points;
+        constant_time_insert(&mut table, &elem, idx);
+        for (entry, original) in table.iter().zip(&points) {
+            assert_eq!(point_bytes(entry), point_bytes(original));
+        }
+    }
 }
 
 #[test]
