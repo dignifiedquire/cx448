@@ -4,6 +4,7 @@
 Usage: research/gen-rfc8032-vectors.py research/papers/rfc8032.txt
 """
 import re
+import subprocess
 import sys
 
 lines = open(sys.argv[1]).read().split("\n")
@@ -69,4 +70,5 @@ for v in vectors:
     out += "    },\n"
 out += "];\n"
 open("src/eddsa/tests/vectors.rs", "w").write(out)
+subprocess.run(["rustfmt", "--edition", "2024", "src/eddsa/tests/vectors.rs"], check=True)
 print([(v["name"], v["ALGORITHM"], v["length"], len(v.get("CONTEXT", "")) // 2) for v in vectors])

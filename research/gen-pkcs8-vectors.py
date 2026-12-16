@@ -4,9 +4,8 @@
 Two files are OpenSSL's own: the keys `ED448-1` and `ED448-1-PUBLIC` of its test data
 `test/recipes/30-test_evp_data/evppkey_ecx.txt`, the first key of RFC 8032, section 7.4.
 
-The third file has no published source. It is the same key as a `OneAsymmetricKey` of
-RFC 5958 with its public key, built here, and kept only if OpenSSL parses it and derives the
-same public key.
+The third file is generated: the same key as a `OneAsymmetricKey` of RFC 5958 with its
+public key, kept only if OpenSSL parses it and derives the same public key.
 
 Usage: research/gen-pkcs8-vectors.py [path to openssl]
 """
@@ -57,5 +56,5 @@ out = ROOT / "tests" / "data"
 out.mkdir(exist_ok=True)
 (out / "ed448-pkcs8-v1.der").write_bytes(v1)
 (out / "ed448-spki.der").write_bytes(spki)
-(out / "ed448-pkcs8-v2-constructed.der").write_bytes(v2)
+(out / "ed448-pkcs8-v2.der").write_bytes(v2)
 print("wrote", ", ".join(sorted(p.name for p in out.iterdir())))
