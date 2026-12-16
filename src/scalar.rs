@@ -406,6 +406,13 @@ impl ConditionallySelectable for Scalar {
 }
 
 #[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for RecodedScalar {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for Scalar {
     fn zeroize(&mut self) {
         self.0.zeroize();

@@ -132,6 +132,21 @@ const RISTRETTO_FACTOR: FieldElement = FieldElement::literal([
     0x0022_d962_fbeb_24f7,
 ]);
 
+/// Clears values that held secrets, where libdecaf calls `decaf_bzero`.
+///
+/// It does so under the `zeroize` feature only. A value that was moved or returned leaves
+/// copies that this cannot reach.
+macro_rules! decaf_bzero {
+    ($($value:expr),+ $(,)?) => {
+        $(
+            #[cfg(feature = "zeroize")]
+            zeroize::Zeroize::zeroize(&mut $value);
+            #[cfg(not(feature = "zeroize"))]
+            let _ = &mut $value;
+        )+
+    };
+}
+
 /// A point in extended coordinates, with `x * y = z * t`.
 #[derive(Clone, Copy, Debug)]
 pub struct Point {
@@ -793,14 +808,16 @@ impl Point {
 
     /// Returns the odd multiples `b, 3b, 5b, ...` of `b`.
     fn prepare_fixed_window<const NTABLE: usize>(b: &Self) -> [PNiels; NTABLE] {
-        let tmp = b.point_double_internal(ExtendedT::Compute);
-        let pn = tmp.pt_to_pniels();
+        let mut tmp = b.point_double_internal(ExtendedT::Compute);
+        let mut pn = tmp.pt_to_pniels();
         let mut multiples = [b.pt_to_pniels(); NTABLE];
-        let mut tmp = *b;
+        tmp = *b;
         for multiple in multiples.iter_mut().skip(1) {
             tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             *multiple = tmp.pt_to_pniels();
         }
+
+        decaf_bzero!(pn, tmp);
         multiples
     }
 
@@ -809,10 +826,11 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalar.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let mut scalar1x = scalar.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
-        let multiples: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
+        let mut multiples: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
+        let mut pn: PNiels;
 
         // Initialize.
         let mut tmp = Self::IDENTITY;
@@ -824,7 +842,7 @@ impl Point {
             let (bits, inv) = fixed_window(&scalar1x, i);
 
             // Add in from table. Compute t only on last iteration.
-            let mut pn = constant_time_lookup(&multiples, bits);
+            pn = constant_time_lookup(&multiples, bits);
             pn.cond_neg_niels(inv);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
@@ -847,7 +865,10 @@ impl Point {
         }
 
         // Write out the answer
-        tmp
+        let a = tmp;
+
+        decaf_bzero!(scalar1x, pn, multiples, tmp);
+        a
     }
 
     /// Returns `scalarb * self + scalarc * c`.
@@ -860,12 +881,13 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalarb.recode(&POINT_SCALARMUL_ADJUSTMENT);
-        let scalar2x = scalarc.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let mut scalar1x = scalarb.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let mut scalar2x = scalarc.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
-        let multiples1: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
-        let multiples2: [PNiels; NTABLE] = Self::prepare_fixed_window(c);
+        let mut multiples1: [PNiels; NTABLE] = Self::prepare_fixed_window(self);
+        let mut multiples2: [PNiels; NTABLE] = Self::prepare_fixed_window(c);
+        let mut pn: PNiels;
 
         // Initialize.
         let mut tmp = Self::IDENTITY;
@@ -878,7 +900,7 @@ impl Point {
             let (bits2, inv2) = fixed_window(&scalar2x, i);
 
             // Add in from table. Compute t only on last iteration.
-            let mut pn = constant_time_lookup(&multiples1, bits1);
+            pn = constant_time_lookup(&multiples1, bits1);
             pn.cond_neg_niels(inv1);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
@@ -893,7 +915,7 @@ impl Point {
                 tmp.double_in_place(ExtendedT::Compute);
                 tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             }
-            let mut pn = constant_time_lookup(&multiples2, bits2);
+            pn = constant_time_lookup(&multiples2, bits2);
             pn.cond_neg_niels(inv2);
             tmp.add_pniels_to_pt(&pn, ExtendedT::skip_if(i != 0));
 
@@ -904,7 +926,10 @@ impl Point {
         }
 
         // Write out the answer
-        tmp
+        let a = tmp;
+
+        decaf_bzero!(scalar1x, scalar2x, pn, multiples1, multiples2, tmp);
+        a
     }
 
     /// Returns `scalar1 * self` and `scalar2 * self`.
@@ -912,13 +937,15 @@ impl Point {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
-        let scalar1x = scalar1.recode(&POINT_SCALARMUL_ADJUSTMENT);
-        let scalar2x = scalar2.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let mut scalar1x = scalar1.recode(&POINT_SCALARMUL_ADJUSTMENT);
+        let mut scalar2x = scalar2.recode(&POINT_SCALARMUL_ADJUSTMENT);
 
         // Set up a precomputed table with odd multiples of b.
         let mut multiples1 = [Self::IDENTITY; NTABLE];
         let mut multiples2 = [Self::IDENTITY; NTABLE];
         let mut working = *self;
+        let mut tmp: Self;
+        let mut pn = PNiels::ZERO;
 
         for i in (0..SCALAR_BITS).step_by(WINDOW) {
             if i != 0 {
@@ -932,21 +959,21 @@ impl Point {
             let (bits1, inv1) = fixed_window(&scalar1x, i);
             let (bits2, inv2) = fixed_window(&scalar2x, i);
 
-            let mut pn = working.pt_to_pniels();
+            pn = working.pt_to_pniels();
 
-            let mut tmp = constant_time_lookup(&multiples1, bits1);
+            tmp = constant_time_lookup(&multiples1, bits1);
             pn.cond_neg_niels(inv1);
             tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples1, &tmp, bits1);
 
-            let mut tmp = constant_time_lookup(&multiples2, bits2);
+            tmp = constant_time_lookup(&multiples2, bits2);
             pn.cond_neg_niels(inv1 ^ inv2);
             tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples2, &tmp, bits2);
         }
 
-        let mut working = multiples1[NTABLE - 1];
-        let mut tmp = multiples2[NTABLE - 1];
+        working = multiples1[NTABLE - 1];
+        tmp = multiples2[NTABLE - 1];
 
         for i in (2..NTABLE).rev() {
             multiples1[i - 1] = multiples1[i - 1].point_add(&multiples1[i]);
@@ -957,12 +984,13 @@ impl Point {
 
         multiples1[0] = multiples1[0].point_add(&multiples1[1]);
         multiples2[0] = multiples2[0].point_add(&multiples2[1]);
-        let working = working.point_double_internal(ExtendedT::Compute);
-        let tmp = tmp.point_double_internal(ExtendedT::Compute);
-        (
-            working.point_add(&multiples1[0]),
-            tmp.point_add(&multiples2[0]),
-        )
+        working.double_in_place(ExtendedT::Compute);
+        tmp.double_in_place(ExtendedT::Compute);
+        let a1 = working.point_add(&multiples1[0]);
+        let a2 = tmp.point_add(&multiples2[0]);
+
+        decaf_bzero!(scalar1x, scalar2x, pn, multiples1, multiples2, tmp, working);
+        (a1, a2)
     }
 
     /// Returns `self` plus the point of order two, the same element of the Decaf448 group.
@@ -1063,7 +1091,8 @@ impl Point {
         const T: usize = COMBS_T;
         const S: usize = COMBS_S;
 
-        let scalar1x = scalar.recode(&PRECOMPUTED_SCALARMUL_ADJUSTMENT);
+        let mut scalar1x = scalar.recode(&PRECOMPUTED_SCALARMUL_ADJUSTMENT);
+        let mut ni = Niels::ZERO;
 
         let mut out = Self::IDENTITY;
 
@@ -1087,7 +1116,7 @@ impl Point {
                 tab &= (1 << (T - 1)) - 1;
 
                 let combs = &table.table[j << (T - 1)..(j + 1) << (T - 1)];
-                let mut ni = constant_time_lookup(combs, tab);
+                ni = constant_time_lookup(combs, tab);
 
                 ni.cond_neg_niels(Choice::from((invert & 1) as u8));
                 if i != S - 1 || j != 0 {
@@ -1097,6 +1126,8 @@ impl Point {
                 }
             }
         }
+
+        decaf_bzero!(ni, scalar1x);
         out
     }
 
@@ -1403,11 +1434,13 @@ pub fn decaf_x448(
     scalar: &XPrivateKey,
 ) -> CtOption<XCoordinate> {
     // The field fills its bytes, so no bit of the input x-coordinate is masked off.
-    let x1 = FieldElement::deserialize_reduce(&base.0);
+    let mut x1 = FieldElement::deserialize_reduce(&base.0);
     let mut x2 = FieldElement::ONE;
     let mut z2 = FieldElement::ZERO;
     let mut x3 = x1;
     let mut z3 = FieldElement::ONE;
+    let mut t1 = FieldElement::ZERO;
+    let mut t2 = FieldElement::ZERO;
 
     let mut swap = Choice::from(0);
 
@@ -1428,8 +1461,8 @@ pub fn decaf_x448(
         FieldElement::cond_swap(&mut z2, &mut z3, swap);
         swap = k_t;
 
-        let t1 = x2.add_nr(&z2); // A = x2 + z2, 2+e
-        let t2 = x2.sub_nr(&z2); // B = x2 - z2, 3+e
+        t1 = x2.add_nr(&z2); // A = x2 + z2, 2+e
+        t2 = x2.sub_nr(&z2); // B = x2 - z2, 3+e
         z2 = x3.sub_nr(&z3); // D = x3 - z3, 3+e
         x2 = t1.mul(&z2); // DA
         z2 = z3.add_nr(&x3); // C = x3 + z3, 2+e
@@ -1441,22 +1474,25 @@ pub fn decaf_x448(
         x3 = z2.sqr(); // x3 = (DA+CB)^2
 
         z2 = t1.sqr(); // AA = A^2
-        let t1 = t2.sqr(); // BB = B^2
+        t1 = t2.sqr(); // BB = B^2
         x2 = z2.mul(&t1); // x2 = AA*BB
-        let t2 = z2.sub_nr(&t1); // E = AA-BB, 3+e
+        t2 = z2.sub_nr(&t1); // E = AA-BB, 3+e
 
-        let t1 = t2.mulw::<{ -EDWARDS_D }>(); // E*-d = a24*E
-        let t1 = t1.add_nr(&z2); // AA + a24*E, 2+e
+        t1 = t2.mulw::<{ -EDWARDS_D }>(); // E*-d = a24*E
+        t1 = t1.add_nr(&z2); // AA + a24*E, 2+e
         z2 = t2.mul(&t1); // z2 = E(AA+a24*E)
     }
 
     // Finish
     FieldElement::cond_swap(&mut x2, &mut x3, swap);
     FieldElement::cond_swap(&mut z2, &mut z3, swap);
-    let z2 = z2.invert();
-    let x1 = x2.mul(&z2);
+    z2 = z2.invert();
+    x1 = x2.mul(&z2);
+    let out = XCoordinate(x1.serialize());
     let nz = !x1.eq(&FieldElement::ZERO);
-    CtOption::new(XCoordinate(x1.serialize()), nz)
+
+    decaf_bzero!(x1, x2, z2, x3, z3, t1, t2);
+    CtOption::new(out, nz)
 }
 
 /// Returns the X448 public key of the point with the given Ed448 encoding.
