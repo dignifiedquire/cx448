@@ -422,7 +422,8 @@ proptest! {
         prop_assert_eq!(sum.point_encode(), q.point_add(&p).point_encode());
         prop_assert_eq!(difference.point_encode(), q.point_sub(&p).point_encode());
 
-        let negated = niels.cond_neg_niels(Choice::from(1));
+        let mut negated = niels;
+        negated.cond_neg_niels(Choice::from(1));
         let mut sum = q;
         sum.add_niels_to_pt(&negated, ExtendedT::Compute);
         prop_assert_eq!(sum.point_encode(), q.point_sub(&p).point_encode());

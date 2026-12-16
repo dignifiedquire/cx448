@@ -191,29 +191,18 @@ pub enum Identity {
 }
 
 impl Niels {
-    /// Returns `-self` if `neg` is set, and `self` otherwise.
-    pub fn cond_neg_niels(&self, neg: Choice) -> Self {
-        let (mut a, mut b) = (self.a, self.b);
-        FieldElement::cond_swap(&mut a, &mut b, neg);
-        Self {
-            a,
-            b,
-            c: self.c.cond_neg(neg),
-        }
+    /// Negates `self` in place if `neg` is set.
+    pub fn cond_neg_niels(&mut self, neg: Choice) {
+        FieldElement::cond_swap(&mut self.a, &mut self.b, neg);
+        self.c = self.c.cond_neg(neg);
     }
 }
 
 impl PNiels {
-    /// Returns `-self` if `neg` is set, and `self` otherwise.
-    fn cond_neg_niels(&self, neg: Choice) -> Self {
-        let (mut a, mut b) = (self.a, self.b);
-        FieldElement::cond_swap(&mut a, &mut b, neg);
-        Self {
-            a,
-            b,
-            c: self.c.cond_neg(neg),
-            z: self.z,
-        }
+    /// Negates `self` in place if `neg` is set.
+    fn cond_neg_niels(&mut self, neg: Choice) {
+        FieldElement::cond_swap(&mut self.a, &mut self.b, neg);
+        self.c = self.c.cond_neg(neg);
     }
 }
 
@@ -652,8 +641,9 @@ impl Point {
     }
 
     /// Returns `2 * self`.
-    fn point_double_internal(&self, t_out: ExtendedT) -> Self {
-        let q = self;
+    /// Doubles `self` in place, as libdecaf does with the same point as source and target.
+    fn double_in_place(&mut self, t_out: ExtendedT) {
+        let q = &*self;
         let c = q.x.sqr();
         let a = q.y.sqr();
         let d = c.add_nr(&a); // 2+e
@@ -667,15 +657,19 @@ impl Point {
         if FieldElement::HEADROOM == 5 {
             a = a.weak_reduce(); // or 1+e
         }
-        Self {
-            x: a.mul(&b),
-            z: t.mul(&a),
-            y: t.mul(&d),
-            t: match t_out {
-                ExtendedT::Compute => b.mul(&d),
-                ExtendedT::Skip => t,
-            },
-        }
+        self.x = a.mul(&b);
+        self.z = t.mul(&a);
+        self.y = t.mul(&d);
+        self.t = match t_out {
+            ExtendedT::Compute => b.mul(&d),
+            ExtendedT::Skip => t,
+        };
+    }
+
+    fn point_double_internal(&self, t_out: ExtendedT) -> Self {
+        let mut p = *self;
+        p.double_in_place(t_out);
+        p
     }
 
     /// Returns `2 * self`.
@@ -831,7 +825,7 @@ impl Point {
 
             // Add in from table. Compute t only on last iteration.
             let mut pn = constant_time_lookup(&multiples, bits);
-            pn = pn.cond_neg_niels(inv);
+            pn.cond_neg_niels(inv);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
                 first = false;
@@ -840,9 +834,9 @@ impl Point {
                 // for no particular reason. Double WINDOW times, but only compute t on
                 // the last one.
                 for _ in 0..WINDOW - 1 {
-                    tmp = tmp.point_double_internal(ExtendedT::Skip);
+                    tmp.double_in_place(ExtendedT::Skip);
                 }
-                tmp = tmp.point_double_internal(ExtendedT::Compute);
+                tmp.double_in_place(ExtendedT::Compute);
                 tmp.add_pniels_to_pt(&pn, ExtendedT::skip_if(i != 0));
             }
 
@@ -885,7 +879,7 @@ impl Point {
 
             // Add in from table. Compute t only on last iteration.
             let mut pn = constant_time_lookup(&multiples1, bits1);
-            pn = pn.cond_neg_niels(inv1);
+            pn.cond_neg_niels(inv1);
             if first {
                 tmp = Self::pniels_to_pt(&pn);
                 first = false;
@@ -894,13 +888,13 @@ impl Point {
                 // for no particular reason. Double WINDOW times, but only compute t on
                 // the last one.
                 for _ in 0..WINDOW - 1 {
-                    tmp = tmp.point_double_internal(ExtendedT::Skip);
+                    tmp.double_in_place(ExtendedT::Skip);
                 }
-                tmp = tmp.point_double_internal(ExtendedT::Compute);
+                tmp.double_in_place(ExtendedT::Compute);
                 tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             }
             let mut pn = constant_time_lookup(&multiples2, bits2);
-            pn = pn.cond_neg_niels(inv2);
+            pn.cond_neg_niels(inv2);
             tmp.add_pniels_to_pt(&pn, ExtendedT::skip_if(i != 0));
 
             if i < WINDOW {
@@ -929,9 +923,9 @@ impl Point {
         for i in (0..SCALAR_BITS).step_by(WINDOW) {
             if i != 0 {
                 for _ in 0..WINDOW - 1 {
-                    working = working.point_double_internal(ExtendedT::Skip);
+                    working.double_in_place(ExtendedT::Skip);
                 }
-                working = working.point_double_internal(ExtendedT::Compute);
+                working.double_in_place(ExtendedT::Compute);
             }
 
             // Fetch another block of bits
@@ -941,12 +935,12 @@ impl Point {
             let mut pn = working.pt_to_pniels();
 
             let mut tmp = constant_time_lookup(&multiples1, bits1);
-            pn = pn.cond_neg_niels(inv1);
+            pn.cond_neg_niels(inv1);
             tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples1, &tmp, bits1);
 
             let mut tmp = constant_time_lookup(&multiples2, bits2);
-            pn = pn.cond_neg_niels(inv1 ^ inv2);
+            pn.cond_neg_niels(inv1 ^ inv2);
             tmp.add_pniels_to_pt(&pn, ExtendedT::Compute);
             constant_time_insert(&mut multiples2, &tmp, bits2);
         }
@@ -1020,13 +1014,13 @@ impl Point {
                     break;
                 }
 
-                working = working.point_double_internal(ExtendedT::Compute);
+                working.double_in_place(ExtendedT::Compute);
                 if j < T - 1 {
                     doubles[j] = working;
                 }
 
                 for k in 0..S - 1 {
-                    working = working.point_double_internal(ExtendedT::skip_if(k < S - 2));
+                    working.double_in_place(ExtendedT::skip_if(k < S - 2));
                 }
             }
 
@@ -1075,7 +1069,7 @@ impl Point {
 
         for i in (0..S).rev() {
             if i != S - 1 {
-                out = out.point_double_internal(ExtendedT::Compute);
+                out.double_in_place(ExtendedT::Compute);
             }
 
             for j in 0..N {
@@ -1093,9 +1087,9 @@ impl Point {
                 tab &= (1 << (T - 1)) - 1;
 
                 let combs = &table.table[j << (T - 1)..(j + 1) << (T - 1)];
-                let ni = constant_time_lookup(combs, tab);
+                let mut ni = constant_time_lookup(combs, tab);
 
-                let ni = ni.cond_neg_niels(Choice::from((invert & 1) as u8));
+                ni.cond_neg_niels(Choice::from((invert & 1) as u8));
                 if i != S - 1 || j != 0 {
                     out.add_niels_to_pt(&ni, ExtendedT::skip_if(j == N - 1 && i != 0));
                 } else {
@@ -1305,7 +1299,7 @@ impl Point {
         while i >= 0 {
             let cv = i == control_var[contv].power;
             let cp = i == control_pre[contp].power;
-            combo = combo.point_double_internal(ExtendedT::skip_if(i != 0 && !(cv || cp)));
+            combo.double_in_place(ExtendedT::skip_if(i != 0 && !(cv || cp)));
 
             if cv {
                 let addend = control_var[contv].addend;
