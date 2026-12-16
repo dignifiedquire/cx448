@@ -12,6 +12,8 @@ const LOOSE: u32 = HEADROOM * REDUCED;
 
 const WIDE: u32 = 1 << 31;
 
+const SUBTRAHEND: u32 = 2 * MASK - 1;
+
 fn avx2() -> Avx2 {
     Avx2::detect().expect("the tests of the vector field need a processor with AVX2")
 }
@@ -101,7 +103,7 @@ fn check_sub_nr(a: &[Limbs28; 4], b: &[Limbs28; 4]) {
     for k in 0..4 {
         let biased = arch_32::bias(&arch_32::sub_raw(&a[k], &b[k]), 2);
         assert_eq!(limbs[k], arch_32::weak_reduce(&biased), "lane {k}");
-        let expected = element(&a[k]).sub(&element(&b[k]));
+        let expected = element(&a[k]).sub(&element(&b[k]).weak_reduce());
         assert_eq!(elements[k].serialize(), expected.serialize(), "lane {k}");
     }
     assert!(is_below(&limbs, REDUCED));
@@ -153,7 +155,7 @@ proptest! {
     }
 
     #[test]
-    fn sub_nr_matches_the_scalar_backends(a in lanes(LOOSE), b in lanes(REDUCED)) {
+    fn sub_nr_matches_the_scalar_backends(a in lanes(LOOSE), b in lanes(SUBTRAHEND)) {
         check_sub_nr(&a, &b);
     }
 
@@ -205,10 +207,19 @@ fn mul_and_sqr_match_at_the_boundary() {
 fn add_nr_and_sub_nr_match_at_the_boundary() {
     for (a, b) in boundary_pairs() {
         check_add_nr(&a, &b);
-        if is_below(&b, REDUCED) {
+        if is_below(&b, SUBTRAHEND) {
             check_sub_nr(&a, &b);
         }
     }
+    check_sub_nr(&[[0; 16]; 4], &[[SUBTRAHEND - 1; 16]; 4]);
+}
+
+#[test]
+fn sub_nr_takes_a_product_as_the_subtrahend() {
+    let loose = x4(&[[LOOSE - 1; 16]; 4]);
+    let product = loose.mul(&loose).limbs();
+    check_sub_nr(&[[0; 16]; 4], &product);
+    check_sub_nr(&product, &product);
 }
 
 #[test]

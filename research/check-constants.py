@@ -656,12 +656,12 @@ ASSUMPTIONS = [
         "#define GF_HEADROOM 2" in ARCH_32,
     ),
     (
-        "A subtraction biased by 2p does not go below zero for a reduced subtrahend.",
+        "A subtraction biased by 2p does not go below zero for a subtrahend with limbs up to 2^29 - 4.",
         "field/avx2.rs, `sub_nr`",
-        "Not stated by a source. libdecaf `include/field.h`, `gf_sub_nr`, biases by 2p. The bias of a "
-        "limb is at least 2^29 - 4, and a reduced limb is below 2^28 + 2^4. A debug assertion checks the "
-        "subtrahend, and the tests subtract the largest reduced limbs from zero.",
-        2 * (2**28 - 1) - 2 >= 2**28 + 2**4 - 1,
+        "Not stated by a source. libdecaf `include/field.h`, `gf_sub_nr`, biases by 2p, whose smallest "
+        "limb is 2^29 - 4. A debug assertion checks the subtrahend, and the tests subtract the largest "
+        "limbs and a product of the largest operands from zero.",
+        2 * (2**28 - 1) - 2 == 2**29 - 4 >= 2**28 + 2**4 - 1,
     ),
     (
         "The reduction ends for every scalar k below l, with c0 = c1 * k modulo l and c0^2 + c1^2 below 2^447.",

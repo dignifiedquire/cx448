@@ -34,9 +34,11 @@
 //!   4 bits. Source: `gf_weak_reduce` of libdecaf, `arch_32/f_impl.h`, lines 31 to 39.
 //! - `add_nr` needs sums below `2^32` and returns them unreduced. Source: `gf_add_RAW`,
 //!   `arch_32/f_impl.h`, lines 12 to 16.
-//! - `sub_nr` needs a reduced subtrahend and returns reduced limbs. Source: `gf_sub_nr`,
-//!   `src/include/field.h`, lines 42 to 46, biases by `2p` and reduces for a headroom of 2.
-//!   The bound on the subtrahend is not sourced. A debug assertion and the tests check it.
+//! - `sub_nr` needs a subtrahend with limbs of at most `2^29 - 4`, the smallest limb of `2p`,
+//!   and returns reduced limbs. A reduced element and a product are both within it. Source:
+//!   `gf_sub_nr`, `src/include/field.h`, lines 42 to 46, biases by `2p` and reduces for a
+//!   headroom of 2. The bound on the subtrahend is not sourced. A debug assertion and the
+//!   tests check it.
 //! - `mul` and `sqr` need limbs below `HEADROOM` times `REDUCED`. They return limbs below
 //!   `2^28`, and limbs 1 and 9 below `2^29`. Sources: `GF_HEADROOM` is 2 in
 //!   `arch_32/f_impl.h`, line 5. Nath and Sarkar, section 6, remark 3, state that two more
@@ -135,7 +137,9 @@ impl FieldElementX4 {
         Self(unsafe { add_raw(&self.0, &b.0) })
     }
 
-    /// Returns `self - b` in every lane, with reduced limbs. The limbs of `b` must be reduced.
+    /// Returns `self - b` in every lane, with reduced limbs.
+    ///
+    /// The limbs of `b` must be at most `2^29 - 4`, as those of a product are.
     pub fn sub_nr(&self, b: &Self) -> Self {
         // SAFETY: `sub_nr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
@@ -271,13 +275,13 @@ fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
     c
 }
 
-/// Returns `a - b + 2p` with reduced limbs, for reduced limbs of `b`.
+/// Returns `a - b + 2p` with reduced limbs, for limbs of `b` of at most `2^29 - 4`.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn sub_nr(a: &Limbs, b: &Limbs) -> Limbs {
-    debug_assert!(is_below(b, REDUCED));
     let co1 = 2 * MASK;
     let co2 = co1 - 2;
+    debug_assert!(is_below(b, co2 + 1));
     let mut c = *a;
     for i in 0..16 {
         let bias = splat(if i == 8 { co2 } else { co1 });
