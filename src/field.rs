@@ -256,6 +256,13 @@ impl FieldElement {
         Self::conditional_select(y, z, is_z)
     }
 
+    /// Sets in `self` the bits of `b` that `mask` selects.
+    pub(crate) fn or_masked(&mut self, b: &Self, mask: Word) {
+        for (limb, other) in self.0.iter_mut().zip(b.0) {
+            *limb |= other & mask;
+        }
+    }
+
     /// Returns `-self` if `neg` is set, and `self` otherwise.
     pub fn cond_neg(&self, neg: Choice) -> Self {
         let y = Self::ZERO.sub(self);

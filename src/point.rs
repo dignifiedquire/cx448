@@ -17,8 +17,7 @@
 
 mod tables;
 
-use core::fmt;
-use core::array;
+use core::{array, fmt, hint};
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
@@ -218,27 +217,6 @@ impl PNiels {
     }
 }
 
-impl ConditionallySelectable for Niels {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self {
-            a: FieldElement::cond_sel(&a.a, &b.a, choice),
-            b: FieldElement::cond_sel(&a.b, &b.b, choice),
-            c: FieldElement::cond_sel(&a.c, &b.c, choice),
-        }
-    }
-}
-
-impl ConditionallySelectable for PNiels {
-    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
-        Self {
-            a: FieldElement::cond_sel(&a.a, &b.a, choice),
-            b: FieldElement::cond_sel(&a.b, &b.b, choice),
-            c: FieldElement::cond_sel(&a.c, &b.c, choice),
-            z: FieldElement::cond_sel(&a.z, &b.z, choice),
-        }
-    }
-}
-
 /// The comb tables of a point.
 #[derive(Clone, Copy, Debug)]
 pub struct Precomputed {
@@ -399,11 +377,76 @@ fn batch_normalize_niels<const N: usize>(table: &[PNiels; N]) -> [Niels; N] {
     })
 }
 
-/// Returns the entry of `table` at `idx`, reading every entry.
-fn constant_time_lookup<T: ConditionallySelectable>(table: &[T], idx: Word) -> T {
-    let mut out = table[0];
-    for (j, entry) in table.iter().enumerate().skip(1) {
-        out.conditional_assign(entry, (j as Word).ct_eq(&idx));
+/// A table entry that [`constant_time_lookup`] can select.
+trait Lookup: Copy {
+    /// The entry with every word zero.
+    const ZERO: Self;
+
+    /// Sets in `self` the bits of `entry` that `mask` selects.
+    fn or_masked(&mut self, entry: &Self, mask: Word);
+}
+
+impl Lookup for Niels {
+    const ZERO: Self = Self {
+        a: FieldElement::ZERO,
+        b: FieldElement::ZERO,
+        c: FieldElement::ZERO,
+    };
+
+    fn or_masked(&mut self, entry: &Self, mask: Word) {
+        self.a.or_masked(&entry.a, mask);
+        self.b.or_masked(&entry.b, mask);
+        self.c.or_masked(&entry.c, mask);
+    }
+}
+
+impl Lookup for Point {
+    const ZERO: Self = Self {
+        x: FieldElement::ZERO,
+        y: FieldElement::ZERO,
+        z: FieldElement::ZERO,
+        t: FieldElement::ZERO,
+    };
+
+    fn or_masked(&mut self, entry: &Self, mask: Word) {
+        self.x.or_masked(&entry.x, mask);
+        self.y.or_masked(&entry.y, mask);
+        self.z.or_masked(&entry.z, mask);
+        self.t.or_masked(&entry.t, mask);
+    }
+}
+
+impl Lookup for PNiels {
+    const ZERO: Self = Self {
+        a: FieldElement::ZERO,
+        b: FieldElement::ZERO,
+        c: FieldElement::ZERO,
+        z: FieldElement::ZERO,
+    };
+
+    fn or_masked(&mut self, entry: &Self, mask: Word) {
+        self.a.or_masked(&entry.a, mask);
+        self.b.or_masked(&entry.b, mask);
+        self.c.or_masked(&entry.c, mask);
+        self.z.or_masked(&entry.z, mask);
+    }
+}
+
+/// Returns the word of all ones if `x` is zero, and zero otherwise.
+fn word_is_zero(x: Word) -> Word {
+    let is_nonzero = (x | x.wrapping_neg()) >> (WBITS - 1);
+    // Without the barrier the compiler may turn the mask into a branch on `x`.
+    hint::black_box(is_nonzero).wrapping_sub(1)
+}
+
+/// Returns the entry of `table` at `idx`, or the zero entry if there is none.
+///
+/// As `constant_time_lookup` of libdecaf, it reads every entry and keeps the one whose
+/// index matches through a mask.
+fn constant_time_lookup<T: Lookup>(table: &[T], idx: Word) -> T {
+    let mut out = T::ZERO;
+    for (j, entry) in (0..).zip(table) {
+        out.or_masked(entry, word_is_zero(idx ^ j));
     }
     out
 }
