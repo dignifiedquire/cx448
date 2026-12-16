@@ -1,9 +1,11 @@
 //! The X448 vectors of Wycheproof.
 
+extern crate alloc;
 extern crate std;
 
+use alloc::vec::Vec;
 use serde::Deserialize;
-use std::{fs::File, vec::Vec};
+use std::fs::File;
 
 use super::super::{XCoordinate, XPrivateKey, decaf_x448};
 

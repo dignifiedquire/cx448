@@ -177,6 +177,18 @@ jobs:
           components: clippy
       - run: cargo clippy --all-targets ${{ matrix.features }} -- -D warnings
 
+  # The current stable clippy, which gains lints the pinned one lacks. Not required to pass.
+  clippy-stable:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@master
+        with:
+          toolchain: stable
+          components: clippy
+      - run: cargo clippy --all-targets --all-features -- -D warnings
+
   doc:
     runs-on: ubuntu-latest
     steps:

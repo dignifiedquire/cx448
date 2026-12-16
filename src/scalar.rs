@@ -358,8 +358,9 @@ impl Scalar {
     /// Returns the little-endian bytes of `self`.
     pub fn encode(&self) -> [u8; SCALAR_SER_BYTES] {
         let mut ser = [0; SCALAR_SER_BYTES];
-        for (chunk, limb) in ser.chunks_exact_mut(size_of::<Word>()).zip(self.0) {
-            chunk.copy_from_slice(&limb.to_le_bytes());
+        let (chunks, _) = ser.as_chunks_mut::<{ size_of::<Word>() }>();
+        for (chunk, limb) in chunks.iter_mut().zip(self.0) {
+            *chunk = limb.to_le_bytes();
         }
         ser
     }
