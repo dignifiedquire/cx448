@@ -134,16 +134,27 @@ Done in `61e15baf1f4c`, and not as first planned.
 
 ### A4. Table lookup that the compiler vectorizes
 
-- **Measured:** fixed-base multiplication is 6% to 11% behind libdecaf.
-- **Suspected, not measured:** libdecaf masks whole vector registers. Ours masks word by word
-  with a barrier per entry.
-- **First step:** read both loops in the fixed-base multiplication.
+Tried on 2026-12-16 and not merged. The masks were computed before the loop behind one barrier,
+and the lookup was kept out of line, so that the compiler masks in vector registers only.
+
+- **Machine code:** instructions per table entry fell from 53 to 36 on aarch64 and from 55 to
+  42 on x86-64 for the fixed-base table (libdecaf: 30 and 58).
+- **Measured:** the fixed-base multiplication was 2.5% slower on the EPYC in a clean run, and
+  1% to 2% slower on the M4 in a noisy one. The Xeon run was too noisy to read.
+- **Conclusion:** fewer instructions did not make it faster, so the lookup stays as it is. Tests
+  that check the lookup and the insert at every index came out of this and are merged.
+- **Left open:** the insert, used only by the dual multiplication, fell from 157 to 38
+  instructions per entry on aarch64. No benchmark covers that function, so it is not merged.
 
 ### A5. Differences left from the audit of the port
 
-The fixed-window table written twice, `constant_time_insert` through `subtle`, the cost of each
-`Choice` (148 sites), and the 8-byte alignment of field elements. Read first, measure only what
-the reading supports.
+Read on 2026-12-16 from the machine code. None is worth a change.
+
+| Item | Finding |
+|---|---|
+| The fixed-window table is written twice | About 1,300 instructions in a multiplication of about a million |
+| Each `Choice` costs a call | 2 calls per ladder step of about 2,900 instructions, 1 to 3 per window elsewhere |
+| Field elements aligned to 8 bytes | The same loads on aarch64 for any alignment. On x86-64 the same count with unaligned moves |
 
 ## Track B: code generation
 
@@ -233,7 +244,7 @@ The goal cannot be claimed with the present harness.
 3. **A2:** squaring. Done in `61e15baf1f4c`, in another form than planned, see A2.
 4. **A3:** verification.
 5. Re-measure and restate this plan.
-6. **A4, A5, B3.**
+6. **A4, A5:** read and measured, nothing merged but tests. **B3** is open.
 7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
    beside track A, because its outcome decides whether the track is possible.
 8. **B2** only if the gap on AMD survives the steps above.
