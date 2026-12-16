@@ -39,27 +39,27 @@ The field of integers modulo `p = 2^448 - 2^224 - 1`.  The functions follow `fie
 | 160 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
 | 165 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
 | 170 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
-| 180 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
-| 186 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
-| 192 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
-| 227 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 232 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
-| 241 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
-| 251 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
-| 258 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
-| 263 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
-| 268 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
-| 273 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 280 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
-| 286 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
-| 295 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
-| 317 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 323 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
-| 334 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 363 | `default` | none, Rust only |
-| 369 | `conditional_select` | none, Rust only |
-| 376 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
-| 388 | `zeroize` | none, Rust only |
+| 182 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
+| 188 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
+| 194 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
+| 229 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
+| 234 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
+| 243 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
+| 253 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
+| 260 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
+| 265 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
+| 270 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
+| 275 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 282 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
+| 288 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
+| 297 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
+| 319 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 325 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
+| 336 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 365 | `default` | none, Rust only |
+| 371 | `conditional_select` | none, Rust only |
+| 378 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
+| 390 | `zeroize` | none, Rust only |
 
 ### `src/field/arch_ref64.rs`
 

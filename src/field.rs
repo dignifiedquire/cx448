@@ -169,11 +169,13 @@ impl FieldElement {
     /// Returns `self^(2^n)`, for `n` of at least one.
     pub fn sqrn(&self, n: u32) -> Self {
         debug_assert!(n > 0);
-        let mut y = self.sqr();
-        for _ in 1..n {
-            y = y.sqr();
+        // The squaring is inlined here, so that the limbs stay in registers from one squaring to
+        // the next. As a call, each squaring passes its result through memory.
+        let mut y = self.0;
+        for _ in 0..n {
+            y = arch::sqr(&y);
         }
-        y
+        Self(y)
     }
 
     /// Returns `self * w`.

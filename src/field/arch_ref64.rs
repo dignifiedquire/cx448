@@ -153,7 +153,7 @@ pub(super) fn mul(a: &Limbs, b: &Limbs) -> Limbs {
 }
 
 /// Returns `a * a`.
-#[inline]
+#[inline(always)]
 pub(super) fn sqr(a: &Limbs) -> Limbs {
     debug_assert!(is_below(a, 60));
     let [a0, a1, a2, a3, a4, a5, a6, a7] = *a;
