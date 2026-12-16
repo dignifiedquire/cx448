@@ -121,16 +121,20 @@ Done in `61e15baf1f4c`, and not as first planned.
 
 ### A3. Verification with half-size scalars
 
-- **Source:** Antipa and others, "Accelerated verification of ECDSA signatures" (2005), stored.
-  Implementation to read: crrl, `ed448.rs:995-1136` and `backend/w64/lagrange.rs:285-501`
-  (inventory 15, row "Verification").
-- **Idea:** split the equation so that the scalars have half the length. About 225 doublings
-  replace about 446.
-- **Size:** a doubling costs 113 ns on the M4, so about 25 µs of 69.6 µs before the cost of the
-  lattice reduction, which is not measured for our code.
-- **Risk:** medium. It adds a lattice reduction. All inputs are public. It must give the same
-  accept and reject decisions, which the Wycheproof and RFC vectors check.
-- **Why needed:** verification is the one operation that A1 does not touch.
+Done on 2026-12-16.
+
+- **Sources:** the lattice reduction is Algorithm 4 of Pornin, "Optimized lattice basis reduction
+  in dimension 2, and fast Schnorr and EdDSA signature verification" (2020). The equation with
+  three points is from Antipa and others (2005), section 4. The steps on words and the split of
+  the generator scalar at bit 225 follow crrl.
+- **Measured:** verification is 21% faster on the EPYC and 18% faster on the Xeon.
+- **Bound on the loop:** the paper bounds its Algorithm 3 at `1 + 4 * ceil(log2 l)` iterations
+  and gives no separate bound for Algorithm 4. The reduction therefore gives up after 1785 steps,
+  and verification then takes the full multiplication, so an input chosen by a signer cannot
+  keep a verifier in the loop.
+- **Accept and reject decisions** are unchanged. Every Wycheproof vector, the RFC vectors, all
+  912 single-bit changes and the low-order points run through both paths and are compared.
+- **Cost:** a second table of 32 multiples of `2^225 * B`, 6 KB.
 
 ### A4. Table lookup that the compiler vectorizes
 
@@ -242,7 +246,7 @@ The goal cannot be claimed with the present harness.
 2. **A1:** inversion. Done in `f2f786e`, except inside the X448 ladder, see the open question
    below.
 3. **A2:** squaring. Done in `61e15baf1f4c`, in another form than planned, see A2.
-4. **A3:** verification.
+4. **A3:** verification. Done.
 5. Re-measure and restate this plan.
 6. **A4, A5:** read and measured, nothing merged but tests. **B3** is open.
 7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
