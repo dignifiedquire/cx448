@@ -9,6 +9,15 @@
 //! equation (6), and of hp-ecc-vec (`src/eltfp448_4w_redradix.c`, lines 35 to 56). hp-ecc-vec
 //! orders its registers as limb 0, 8, 1, 9 and so on. Here the low eight limbs come first.
 //!
+//! # Lanes
+//!
+//! The lanes are independent, so the type serves both published arrangements. The ladders of
+//! Nath and Sarkar (Algorithm 8) and of Hisil, Egrice and Yassi ("Fast 4 way vectorized ladder
+//! for the complete set of Montgomery curves", 2022, Figure 1) put `X2, Z2, X3, Z3` in the
+//! lanes. rind (`rind/src/low/x86_64/curve448_ifma.rs`, `tw4_double` and `tw4_add_niels`) and
+//! hp-ecc-vec (`src/edwards448.c`, lines 495 to 598) put the coordinates of one twisted
+//! Edwards point in them.
+//!
 //! # Algorithm
 //!
 //! Each lane runs the operations of `arch_32` on the same values: `vpmuludq` is its `widemul`,
