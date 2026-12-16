@@ -44,4 +44,9 @@ curl -fsSL -A 'curl/8' -o 'papers/cinal-sobolewski-2025-cofactored-verification.
 curl -fsSL -A 'curl/8' -o 'papers/grierson-2023-double-public-key-oracle.pdf' 'https://arxiv.org/pdf/2308.15009'
 curl -fsSL -A 'curl/8' -o 'papers/nist-2023-fips-186-5.pdf' 'https://nvlpubs.nist.gov/nistpubs/FIPS/NIST.FIPS.186-5.pdf'
 curl -fsSL -A 'curl/8' -o 'papers/nist-2023-sp-800-186.pdf' 'https://nvlpubs.nist.gov/nistpubs/SpecialPublications/NIST.SP.800-186.pdf'
+curl -fsSL -A 'curl/8' -o 'papers/safecurves-transfer.html' 'https://safecurves.cr.yp.to/transfer.html'
+curl -fsSL -A 'curl/8' -o 'papers/safecurves-verify.html' 'https://safecurves.cr.yp.to/verify.html'
+curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order.html' 'https://safecurves.cr.yp.to/proof/181709681073901722637330951972001133588410340171829515070372549795146003961539585716195755291692375963310293709091662304773755859649779.html'
+curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order-factor-248-bit.html' 'https://safecurves.cr.yp.to/proof/547972593843380542316719287015009101629889568888367769396279985548530313239.html'
+curl -fsSL -A 'curl/8' -o 'papers/safecurves-proof-ed448-order-factor-103-bit.html' 'https://safecurves.cr.yp.to/proof/6730519843040614479184435237013.html'
 (cd papers && shasum -a 256 -c ../papers.sha256)

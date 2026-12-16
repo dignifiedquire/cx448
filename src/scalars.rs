@@ -1,5 +1,8 @@
 //! The scalars of Decaf448 and of Ed448, integers modulo the order of the prime-order subgroup.
 
+#[cfg(feature = "ff")]
+mod ff;
+
 use core::{
     fmt::{self, Debug, Formatter},
     iter::{Product, Sum},

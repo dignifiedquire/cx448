@@ -608,6 +608,14 @@ No paper was found that applies a constant-time verification tool specifically t
 
 ---
 
+### [SafeCurves] Bernstein, Lange, "SafeCurves: choosing safe curves for elliptic-curve cryptography" (2013 onwards)
+
+- URL: https://safecurves.cr.yp.to/ (pages `transfer.html`, `verify.html` and `proof/<prime>.html`)
+- Local files: `papers/safecurves-transfer.html`, `papers/safecurves-verify.html`, `papers/safecurves-proof-ed448-order.html`, `papers/safecurves-proof-ed448-order-factor-248-bit.html`, `papers/safecurves-proof-ed448-order-factor-103-bit.html`, checksums in `papers.sha256`
+- Read: the two pages and the three proofs, in full.
+- Notes: `verify.html` states that the data of each curve holds all prime divisors of the order of the base point and, recursively, of q - 1 for each prime q in the list, with a Pocklington proof per prime. The proof of the Ed448-Goldilocks order l names the 248-bit prime 547972593843380542316719287015009101629889568888367769396279985548530313239 as a divisor of l - 1. Its own proof and that of the 103-bit prime 6730519843040614479184435237013 are published the same way. Together with the small factors this gives l - 1 = 2 * 3 * 19^2 * 97 * 227393 * 3009341 * 342682509629 * 6730519843040614479184435237013 * (the 248-bit prime). `transfer.html` gives the embedding degree of Ed448-Goldilocks as (l - 1)/2, which is the order of p modulo l and can only be computed from this factorization. The order of p computed here from the nine primes is also (l - 1)/2, which confirms that the list is complete.
+- Used in cx448: `PrimeField::MULTIPLICATIVE_GENERATOR` of the scalars. With the factorization, 7 has none of the orders (l - 1)/q, so it generates the multiplicative group. 2 and 3 do as well, and 5 does not. `tests/ff.rs` checks 7 against every prime of the list.
+
 ## Techniques by layer, best known
 
 Costs are as the cited source states them. "Abstract" marks a figure taken from an abstract page of a paper that was not downloaded.

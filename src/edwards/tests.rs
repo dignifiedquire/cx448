@@ -221,3 +221,73 @@ proptest! {
         prop_assert_eq!(p == q, p.compress() == q.compress());
     }
 }
+
+fn low_order(bytes: [u8; 57]) -> EdwardsPoint {
+    CompressedEdwardsY(bytes)
+        .decompress_unchecked()
+        .unwrap()
+        .to_edwards()
+}
+
+#[test]
+fn a_subgroup_point_is_never_outside_the_subgroup() {
+    use super::subgroup::EdwardsSubgroupPoint;
+
+    assert_eq!(
+        EdwardsSubgroupPoint::new(EdwardsPoint::GENERATOR).unwrap(),
+        EdwardsSubgroupPoint::GENERATOR
+    );
+    assert_eq!(
+        EdwardsPoint::from(EdwardsSubgroupPoint::GENERATOR),
+        EdwardsPoint::GENERATOR
+    );
+    assert_eq!(
+        EdwardsSubgroupPoint::default(),
+        EdwardsSubgroupPoint::IDENTITY
+    );
+
+    for bytes in [ORDER_2, ORDER_4, ORDER_4_NEGATED] {
+        let torsion = low_order(bytes);
+        let mixed = EdwardsPoint::GENERATOR + torsion;
+        for point in [torsion, mixed] {
+            assert!(bool::from(EdwardsSubgroupPoint::new(point).is_none()));
+            assert!(bool::from(
+                EdwardsSubgroupPoint::decompress(&point.compress()).is_none()
+            ));
+        }
+        assert!(bool::from(
+            EdwardsSubgroupPoint::from_cleared_cofactor(&torsion).is_identity()
+        ));
+        assert_eq!(
+            EdwardsPoint::from(EdwardsSubgroupPoint::from_cleared_cofactor(&mixed)),
+            EdwardsPoint::GENERATOR * small(4)
+        );
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(32))]
+
+    #[test]
+    fn the_scalars_act_as_a_field_only_on_the_subgroup(a in scalar(), b in scalar()) {
+        use super::subgroup::EdwardsSubgroupPoint;
+
+        let g = EdwardsSubgroupPoint::GENERATOR;
+        prop_assert_eq!((g * a) * b, g * (a * b));
+        prop_assert_eq!(g * a + g * b, g * (a + b));
+        prop_assert_eq!(g * a - g * b, g * (a - b));
+        prop_assert_eq!((g * a).double(), g * (a + a));
+        prop_assert_eq!(-(g * a), g * (-a));
+        prop_assert_eq!(
+            EdwardsSubgroupPoint::decompress(&(g * a).compress()).unwrap(),
+            g * a
+        );
+
+        // On a point of order two the product of the scalars is reduced modulo l first.
+        let torsion = low_order(ORDER_2);
+        let two = small(2);
+        let half = two.invert().unwrap();
+        prop_assert_eq!((torsion * two) * half, EdwardsPoint::IDENTITY);
+        prop_assert_eq!(torsion * (two * half), torsion);
+    }
+}

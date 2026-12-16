@@ -1,5 +1,8 @@
 //! The Decaf448 group of RFC 9496, a group of prime order built on Ed448-Goldilocks.
 
+#[cfg(feature = "group")]
+mod group;
+
 use core::error::Error;
 use core::{
     fmt::{self, Debug, Formatter},

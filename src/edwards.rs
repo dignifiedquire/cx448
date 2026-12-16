@@ -1,5 +1,8 @@
 //! The points of Ed448-Goldilocks, the curve `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of RFC 8032.
 
+#[cfg(feature = "group")]
+mod group;
+pub(crate) mod subgroup;
 #[cfg(test)]
 mod tests;
 

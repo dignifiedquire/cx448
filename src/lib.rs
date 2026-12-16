@@ -26,19 +26,28 @@ hazmat_mod!(eddsa, elligator, field, point, scalar);
 
 mod decaf;
 mod edwards;
+#[cfg(feature = "ff")]
+mod repr;
 mod scalars;
 mod sign;
 pub mod x448;
 
 pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
+pub use edwards::subgroup::EdwardsSubgroupPoint;
 pub use edwards::{AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint};
 pub use scalars::{
     DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
 };
 
 pub use eddsa::SigningError;
+#[cfg(feature = "ff")]
+pub use ff;
+#[cfg(feature = "group")]
+pub use group;
 #[cfg(feature = "pkcs8")]
 pub use pkcs8;
+#[cfg(feature = "ff")]
+pub use repr::ByteRepr;
 pub use shake;
 #[cfg(feature = "pkcs8")]
 pub use sign::pkcs8::{ED448_ALGORITHM_ID, ED448_ALGORITHM_OID};
