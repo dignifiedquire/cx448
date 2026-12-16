@@ -53,6 +53,13 @@ cpubits::cpubits! {
     }
 }
 
+#[cfg(target_arch = "x86_64")]
+#[allow(
+    unsafe_code,
+    reason = "the AVX2 intrinsics need a detected target feature"
+)]
+pub mod avx2;
+
 /// The bytes of a serialized element.
 pub const SER_BYTES: usize = 56;
 

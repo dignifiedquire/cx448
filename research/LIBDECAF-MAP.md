@@ -28,38 +28,38 @@ The field of integers modulo `p = 2^448 - 2^224 - 1`.  The functions follow `fie
 | Line | Function | libdecaf |
 |---:|---|---|
 | 30 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 87 | `literal` | none, Rust only |
-| 92 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
-| 103 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
-| 129 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
-| 134 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
-| 140 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
-| 145 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
-| 150 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
-| 160 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
-| 165 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
-| 170 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
-| 182 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
-| 188 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
-| 194 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
-| 229 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 234 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
-| 243 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
-| 253 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
-| 260 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
-| 265 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
-| 270 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
-| 275 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 282 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
-| 288 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
-| 297 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
-| 319 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 325 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
-| 336 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 365 | `default` | none, Rust only |
-| 371 | `conditional_select` | none, Rust only |
-| 378 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
-| 390 | `zeroize` | none, Rust only |
+| 94 | `literal` | none, Rust only |
+| 99 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
+| 110 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
+| 136 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
+| 141 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
+| 147 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
+| 152 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
+| 157 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
+| 167 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
+| 172 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
+| 177 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
+| 189 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
+| 195 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
+| 201 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
+| 236 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
+| 241 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
+| 250 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
+| 260 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
+| 267 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
+| 272 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
+| 277 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
+| 282 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 289 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
+| 295 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
+| 304 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
+| 326 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 332 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
+| 343 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 372 | `default` | none, Rust only |
+| 378 | `conditional_select` | none, Rust only |
+| 385 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
+| 397 | `zeroize` | none, Rust only |
 
 ### `src/field/arch_ref64.rs`
 
@@ -284,6 +284,7 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/edwards/group.rs` | 61 | The traits of the `group` crate for the subgroup of prime order of Ed448-Goldilocks.  [`EdwardsPoint`](super::EdwardsPoint) has no such traits. The curve has order `4 * l`, and the scalars are integers modulo `l`, so `(p * a) * b` and `p * (a * b)` differ for a point `p` outside the subgroup. |
 | `src/edwards/subgroup.rs` | 163 | The subgroup of prime order of Ed448-Goldilocks. |
 | `src/edwards.rs` | 657 | The points of Ed448-Goldilocks, the curve `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of RFC 8032. |
+| `src/field/avx2.rs` | 469 | Four field elements side by side in AVX2 registers, a prototype of a vector backend.  # Limbs  An element has sixteen limbs of 28 bits, as in `arch_32`. Limb `i` of four elements fills one register, element `k` in the low 32 bits of lane `k` of 64 bits. The high 32 bits of a lane are zero outside a multiplication. This is the representation of Nath and Sarkar, "Efficient 4-way vectorizations of the Montgomery ladder" (ePrint 2020/378), section 4, equation (6), and of hp-ecc-vec (`src/eltfp448_4w_redradix.c`, lines 35 to 56). hp-ecc-vec orders its registers as limb 0, 8, 1, 9 and so on. Here the low eight limbs come first.  # Algorithm  Each lane runs the operations of `arch_32` on the same values: `vpmuludq` is its `widemul`, and the additions of limbs wrap at 32 bits as `u32` does. The multiplication is therefore the one of libdecaf (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography Research, Inc., MIT License). It takes one Karatsuba step on `2^448 = 2^224 + 1`, with three products of eight limbs and 192 limb products in all, and carries along two interleaved chains. Nath and Sarkar give the same method in appendix A, equations (8) to (14), and name the chains in section 4. The squaring computes the same columns from 108 limb products, as their equation (9) and section 6 do.  No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files carry an LGPL-3.0-or-later header.  # Bounds  A limb is reduced when it is below `REDUCED`, `2^28 + 2^4`.  - `new` needs limbs of 56 bits below `2^60`, so that their high parts fit 32 bits, and returns reduced limbs. Not sourced. A debug assertion and the tests check it. - `weak_reduce` needs lanes below `2^32` and returns reduced limbs: 28 bits and a carry of 4 bits. Source: `gf_weak_reduce` of libdecaf, `arch_32/f_impl.h`, lines 31 to 39. - `add_nr` needs sums below `2^32` and returns them unreduced. Source: `gf_add_RAW`, `arch_32/f_impl.h`, lines 12 to 16. - `sub_nr` needs a reduced subtrahend and returns reduced limbs. Source: `gf_sub_nr`, `src/include/field.h`, lines 42 to 46, biases by `2p` and reduces for a headroom of 2. The bound on the subtrahend is not sourced. A debug assertion and the tests check it. - `mul` and `sqr` need limbs below `HEADROOM` times `REDUCED`. They return limbs below `2^28`, and limbs 1 and 9 below `2^29`. Sources: `GF_HEADROOM` is 2 in `arch_32/f_impl.h`, line 5. Nath and Sarkar, section 6, remark 3, state that two more bits in every limb overflow the multiplication. Their appendix A gives the output, "one bit extra in the second and ninth limb". Debug assertions check the operands, and the tests run the largest ones.  The tests compare every limb of every lane with `arch_32`, and every value with the scalar backend of the build. One test sets every limb of both operands to the bound. That it covers the largest column is not sourced: it holds if a column, a sum of limb products once the Karatsuba terms cancel, grows with every limb. |
 | `src/field/gcd.rs` | 227 | Inversion in the field by a constant-time extended binary GCD.  The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low words. This module runs the 29 outer iterations of the proof. |
 | `src/lib.rs` | 58 |  |
 | `src/repr.rs` | 35 | The byte representation the `ff` and `group` traits ask for. |

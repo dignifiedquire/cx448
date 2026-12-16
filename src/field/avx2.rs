@@ -1,0 +1,469 @@
+//! Four field elements side by side in AVX2 registers, a prototype of a vector backend.
+//!
+//! # Limbs
+//!
+//! An element has sixteen limbs of 28 bits, as in `arch_32`. Limb `i` of four elements fills one
+//! register, element `k` in the low 32 bits of lane `k` of 64 bits. The high 32 bits of a lane
+//! are zero outside a multiplication. This is the representation of Nath and Sarkar,
+//! "Efficient 4-way vectorizations of the Montgomery ladder" (ePrint 2020/378), section 4,
+//! equation (6), and of hp-ecc-vec (`src/eltfp448_4w_redradix.c`, lines 35 to 56). hp-ecc-vec
+//! orders its registers as limb 0, 8, 1, 9 and so on. Here the low eight limbs come first.
+//!
+//! # Algorithm
+//!
+//! Each lane runs the operations of `arch_32` on the same values: `vpmuludq` is its `widemul`,
+//! and the additions of limbs wrap at 32 bits as `u32` does. The multiplication is therefore
+//! the one of libdecaf (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography
+//! Research, Inc., MIT License). It takes one Karatsuba step on `2^448 = 2^224 + 1`, with
+//! three products of eight limbs and 192 limb products in all, and carries along two
+//! interleaved chains. Nath and Sarkar give the same method in appendix A, equations (8) to
+//! (14), and name the chains in section 4.
+//! The squaring computes the same columns from 108 limb products, as their equation (9) and
+//! section 6 do.
+//!
+//! No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files
+//! carry an LGPL-3.0-or-later header.
+//!
+//! # Bounds
+//!
+//! A limb is reduced when it is below `REDUCED`, `2^28 + 2^4`.
+//!
+//! - `new` needs limbs of 56 bits below `2^60`, so that their high parts fit 32 bits, and
+//!   returns reduced limbs. Not sourced. A debug assertion and the tests check it.
+//! - `weak_reduce` needs lanes below `2^32` and returns reduced limbs: 28 bits and a carry of
+//!   4 bits. Source: `gf_weak_reduce` of libdecaf, `arch_32/f_impl.h`, lines 31 to 39.
+//! - `add_nr` needs sums below `2^32` and returns them unreduced. Source: `gf_add_RAW`,
+//!   `arch_32/f_impl.h`, lines 12 to 16.
+//! - `sub_nr` needs a reduced subtrahend and returns reduced limbs. Source: `gf_sub_nr`,
+//!   `src/include/field.h`, lines 42 to 46, biases by `2p` and reduces for a headroom of 2.
+//!   The bound on the subtrahend is not sourced. A debug assertion and the tests check it.
+//! - `mul` and `sqr` need limbs below `HEADROOM` times `REDUCED`. They return limbs below
+//!   `2^28`, and limbs 1 and 9 below `2^29`. Sources: `GF_HEADROOM` is 2 in
+//!   `arch_32/f_impl.h`, line 5. Nath and Sarkar, section 6, remark 3, state that two more
+//!   bits in every limb overflow the multiplication. Their appendix A gives the output, "one
+//!   bit extra in the second and ninth limb". Debug assertions check the operands, and the
+//!   tests run the largest ones.
+//!
+//! The tests compare every limb of every lane with `arch_32`, and every value with the scalar
+//! backend of the build. One test sets every limb of both operands to the bound. That it
+//! covers the largest column is not sourced: it holds if a column, a sum of limb products
+//! once the Karatsuba terms cancel, grows with every limb.
+
+#[cfg(test)]
+mod tests;
+
+use core::arch::x86_64::{
+    __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi32,
+    _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64, _mm256_set_epi64x,
+    _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_srli_epi64, _mm256_sub_epi32,
+    _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
+};
+
+use subtle::{Choice, ConditionallySelectable};
+
+use super::FieldElement;
+
+cpufeatures::new!(cpuid_avx2, "avx2");
+
+/// The low 28 bits of a limb.
+const MASK: u32 = (1 << 28) - 1;
+
+/// The bound on a limb after a weak reduction, `2^28 + 2^4`.
+const REDUCED: u32 = (1 << 28) + (1 << 4);
+
+/// Unreduced additions an operand of [`mul`] tolerates, `GF_HEADROOM` of libdecaf's `arch_32`.
+const HEADROOM: u32 = 2;
+
+/// A limb of four elements, each in the low 32 bits of a lane of 64 bits.
+type Lanes = __m256i;
+
+/// The low eight and the high eight limbs of 28 bits of four elements, each in little-endian
+/// order.
+type Limbs = [[Lanes; 8]; 2];
+
+/// The limbs of 28 bits of a single element, in little-endian order.
+type Limbs28 = [u32; 16];
+
+/// Evidence of AVX2 on the running processor.
+#[derive(Clone, Copy, Debug)]
+pub struct Avx2(());
+
+impl Avx2 {
+    /// Returns the evidence if the processor and the operating system support AVX2.
+    pub fn detect() -> Option<Self> {
+        cpuid_avx2::get().then_some(Self(()))
+    }
+}
+
+/// Four field elements, element `k` in lane `k` of every limb.
+#[derive(Clone, Copy, Debug)]
+pub struct FieldElementX4(Limbs);
+
+impl FieldElementX4 {
+    /// Returns the four elements side by side, with reduced limbs.
+    ///
+    /// Every limb of 56 bits of an element must be below `2^60`.
+    pub fn new(elements: &[FieldElement; 4], avx2: Avx2) -> Self {
+        Self::from_limbs(&elements.each_ref().map(limbs28), avx2).weak_reduce()
+    }
+
+    /// Returns the elements with the given limbs of 28 bits.
+    fn from_limbs(limbs: &[Limbs28; 4], _: Avx2) -> Self {
+        // SAFETY: `load` needs AVX2 and nothing else. `Avx2::detect` alone builds an `Avx2`,
+        // and only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { load(limbs) })
+    }
+
+    /// Returns the limbs of 28 bits of the four elements.
+    fn limbs(&self) -> [Limbs28; 4] {
+        // SAFETY: `store` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        unsafe { store(&self.0) }
+    }
+
+    /// Returns the four elements.
+    pub fn elements(&self) -> [FieldElement; 4] {
+        self.limbs().each_ref().map(element)
+    }
+
+    /// Returns `self + b` in every lane, without reducing.
+    pub fn add_nr(&self, b: &Self) -> Self {
+        // SAFETY: `add_raw` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { add_raw(&self.0, &b.0) })
+    }
+
+    /// Returns `self - b` in every lane, with reduced limbs. The limbs of `b` must be reduced.
+    pub fn sub_nr(&self, b: &Self) -> Self {
+        // SAFETY: `sub_nr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { sub_nr(&self.0, &b.0) })
+    }
+
+    /// Returns `self` with the carries of its limbs propagated once.
+    pub fn weak_reduce(&self) -> Self {
+        // SAFETY: `weak_reduce` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { weak_reduce(&self.0) })
+    }
+
+    /// Returns `self * b` in every lane.
+    ///
+    /// The limbs of both must be below `2^29 + 2^5`, twice the bound on a reduced limb.
+    pub fn mul(&self, b: &Self) -> Self {
+        // SAFETY: `mul` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { mul(&self.0, &b.0) })
+    }
+
+    /// Returns `self * self` in every lane.
+    ///
+    /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
+    pub fn sqr(&self) -> Self {
+        // SAFETY: `sqr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { sqr(&self.0) })
+    }
+
+    /// Exchanges elements 0 and 1 with elements 2 and 3 if `swap` is set.
+    pub fn cond_swap_pairs(&mut self, swap: Choice) {
+        let mask = u64::conditional_select(&0, &u64::MAX, swap);
+        // SAFETY: `swap_pairs` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        unsafe { swap_pairs(&mut self.0, mask) };
+    }
+}
+
+cpubits::cpubits! {
+    16 | 32 => {
+        /// Returns the limbs of 28 bits of `element`.
+        fn limbs28(element: &FieldElement) -> Limbs28 {
+            element.0
+        }
+
+        /// Returns the element with the given limbs of 28 bits.
+        fn element(limbs: &Limbs28) -> FieldElement {
+            FieldElement(*limbs)
+        }
+    }
+    64 => {
+        /// Returns the limbs of 28 bits of `element`. Its limbs of 56 bits must be below `2^60`.
+        #[allow(
+            clippy::cast_possible_truncation,
+            reason = "the mask keeps 28 bits, and the bound on the limb leaves 32 bits above them"
+        )]
+        fn limbs28(element: &FieldElement) -> Limbs28 {
+            debug_assert!(element.0.iter().all(|limb| limb >> 60 == 0));
+            let mut limbs = [0; 16];
+            for (i, limb) in element.0.into_iter().enumerate() {
+                limbs[2 * i] = (limb as u32) & MASK;
+                limbs[2 * i + 1] = (limb >> 28) as u32;
+            }
+            limbs
+        }
+
+        /// Returns the element with the given limbs of 28 bits.
+        fn element(limbs: &Limbs28) -> FieldElement {
+            let mut element = FieldElement::ZERO;
+            for (i, limb) in element.0.iter_mut().enumerate() {
+                *limb = u64::from(limbs[2 * i]) + (u64::from(limbs[2 * i + 1]) << 28);
+            }
+            element
+        }
+    }
+}
+
+#[target_feature(enable = "avx2")]
+fn splat(x: u32) -> Lanes {
+    _mm256_set1_epi64x(i64::from(x))
+}
+
+#[target_feature(enable = "avx2")]
+fn load(limbs: &[Limbs28; 4]) -> Limbs {
+    let [a, b, c, d] = limbs;
+    let mut out = [[_mm256_setzero_si256(); 8]; 2];
+    for i in 0..16 {
+        out[i / 8][i % 8] = _mm256_set_epi64x(d[i].into(), c[i].into(), b[i].into(), a[i].into());
+    }
+    out
+}
+
+#[target_feature(enable = "avx2")]
+fn store(a: &Limbs) -> [Limbs28; 4] {
+    let mut out = [[0; 16]; 4];
+    for i in 0..16 {
+        let limb = a[i / 8][i % 8];
+        out[0][i] = _mm256_extract_epi32::<0>(limb).cast_unsigned();
+        out[1][i] = _mm256_extract_epi32::<2>(limb).cast_unsigned();
+        out[2][i] = _mm256_extract_epi32::<4>(limb).cast_unsigned();
+        out[3][i] = _mm256_extract_epi32::<6>(limb).cast_unsigned();
+    }
+    out
+}
+
+/// Returns whether every lane is below `bound`.
+#[target_feature(enable = "avx2")]
+fn is_below(a: &Limbs, bound: u32) -> bool {
+    let max = splat(bound - 1);
+    let mut worst = max;
+    for limb in a.iter().flatten() {
+        worst = _mm256_max_epu32(worst, *limb);
+    }
+    let over = _mm256_xor_si256(worst, max);
+    _mm256_testz_si256(over, over) == 1
+}
+
+/// Returns `a + b` without carrying.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
+    let mut c = *a;
+    for i in 0..16 {
+        c[i / 8][i % 8] = _mm256_add_epi32(a[i / 8][i % 8], b[i / 8][i % 8]);
+    }
+    c
+}
+
+/// Returns `a - b + 2p` with reduced limbs, for reduced limbs of `b`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn sub_nr(a: &Limbs, b: &Limbs) -> Limbs {
+    debug_assert!(is_below(b, REDUCED));
+    let co1 = 2 * MASK;
+    let co2 = co1 - 2;
+    let mut c = *a;
+    for i in 0..16 {
+        let bias = splat(if i == 8 { co2 } else { co1 });
+        let difference = _mm256_sub_epi32(a[i / 8][i % 8], b[i / 8][i % 8]);
+        c[i / 8][i % 8] = _mm256_add_epi32(difference, bias);
+    }
+    weak_reduce(&c)
+}
+
+/// Returns `a` with every limb below [`REDUCED`].
+#[target_feature(enable = "avx2")]
+#[inline]
+fn weak_reduce(a: &Limbs) -> Limbs {
+    let mask = splat(MASK);
+    let tmp = _mm256_srli_epi64::<28>(a[1][7]);
+    let mut a = *a;
+    a[1][0] = _mm256_add_epi32(a[1][0], tmp);
+    let mut c = a;
+    for i in 1..16 {
+        let carry = _mm256_srli_epi64::<28>(a[(i - 1) / 8][(i - 1) % 8]);
+        c[i / 8][i % 8] = _mm256_add_epi32(_mm256_and_si256(a[i / 8][i % 8], mask), carry);
+    }
+    c[0][0] = _mm256_add_epi32(_mm256_and_si256(a[0][0], mask), tmp);
+    c
+}
+
+/// Returns the sums of the low and the high limbs.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn fold(a: &Limbs) -> [Lanes; 8] {
+    let [mut sum, high] = *a;
+    for i in 0..8 {
+        sum[i] = _mm256_add_epi32(sum[i], high[i]);
+    }
+    sum
+}
+
+/// Returns the sum of `x[lo + hi - i] * y[i]` for `i` from `lo` to `hi`, modulo `2^64`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn dot(x: &[Lanes; 8], y: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
+    let mut sum = _mm256_setzero_si256();
+    for i in lo..=hi {
+        sum = _mm256_add_epi64(sum, _mm256_mul_epu32(x[lo + hi - i], y[i]));
+    }
+    sum
+}
+
+/// Returns `dot(x, x, lo, hi)` with each product of two distinct limbs computed once.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn dot_sqr(x: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
+    let mut cross = _mm256_setzero_si256();
+    let (mut i, mut k) = (lo, hi);
+    while i < k {
+        cross = _mm256_add_epi64(cross, _mm256_mul_epu32(x[i], x[k]));
+        i += 1;
+        k -= 1;
+    }
+    let mut sum = _mm256_add_epi64(cross, cross);
+    if i == k {
+        sum = _mm256_add_epi64(sum, _mm256_mul_epu32(x[i], x[i]));
+    }
+    sum
+}
+
+/// The sums of the limb products of a column, for the low limbs, the high limbs and the sums
+/// of the two. The first entry holds the products whose indices add up to the column `j`, the
+/// second those whose indices add up to `j + 8`.
+type Column = [[Lanes; 3]; 2];
+
+/// Returns column `J` of `a * b`, from the limbs and their folds. `J` is a constant, so that
+/// the loops have constant bounds.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn column<const J: usize>(a: &Limbs, aa: &[Lanes; 8], b: &Limbs, bb: &[Lanes; 8]) -> Column {
+    [
+        [
+            dot(&a[0], &b[0], 0, J),
+            dot(&a[1], &b[1], 0, J),
+            dot(aa, bb, 0, J),
+        ],
+        [
+            dot(&a[0], &b[0], J + 1, 7),
+            dot(&a[1], &b[1], J + 1, 7),
+            dot(aa, bb, J + 1, 7),
+        ],
+    ]
+}
+
+/// Returns column `J` of `a * a`, from the limbs and their fold.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn column_sqr<const J: usize>(a: &Limbs, aa: &[Lanes; 8]) -> Column {
+    [
+        [
+            dot_sqr(&a[0], 0, J),
+            dot_sqr(&a[1], 0, J),
+            dot_sqr(aa, 0, J),
+        ],
+        [
+            dot_sqr(&a[0], J + 1, 7),
+            dot_sqr(&a[1], J + 1, 7),
+            dot_sqr(aa, J + 1, 7),
+        ],
+    ]
+}
+
+/// Returns the limbs of a product from its columns.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn carry_columns(columns: &[Column; 8]) -> Limbs {
+    let mask = splat(MASK);
+    let mut c = [[_mm256_setzero_si256(); 8]; 2];
+    let (mut accum0, mut accum1) = (_mm256_setzero_si256(), _mm256_setzero_si256());
+
+    // An intermediate value of an accumulator may be negative, so they wrap.
+    for j in 0..8 {
+        let [low, high, sum] = columns[j][0];
+        accum1 = _mm256_sub_epi64(_mm256_add_epi64(accum1, sum), low);
+        accum0 = _mm256_add_epi64(_mm256_add_epi64(accum0, high), low);
+
+        let [low, high, sum] = columns[j][1];
+        accum0 = _mm256_add_epi64(_mm256_sub_epi64(accum0, low), sum);
+        accum1 = _mm256_add_epi64(_mm256_add_epi64(accum1, high), sum);
+
+        c[0][j] = _mm256_and_si256(accum0, mask);
+        c[1][j] = _mm256_and_si256(accum1, mask);
+
+        accum0 = _mm256_srli_epi64::<28>(accum0);
+        accum1 = _mm256_srli_epi64::<28>(accum1);
+    }
+
+    accum0 = _mm256_add_epi64(accum0, accum1);
+    accum0 = _mm256_add_epi64(accum0, c[1][0]);
+    accum1 = _mm256_add_epi64(accum1, c[0][0]);
+    c[1][0] = _mm256_and_si256(accum0, mask);
+    c[0][0] = _mm256_and_si256(accum1, mask);
+
+    c[1][1] = _mm256_add_epi64(c[1][1], _mm256_srli_epi64::<28>(accum0));
+    c[0][1] = _mm256_add_epi64(c[0][1], _mm256_srli_epi64::<28>(accum1));
+    c
+}
+
+/// Returns `a * b`, for limbs below [`HEADROOM`] times [`REDUCED`].
+#[target_feature(enable = "avx2")]
+fn mul(a: &Limbs, b: &Limbs) -> Limbs {
+    debug_assert!(is_below(a, HEADROOM * REDUCED) && is_below(b, HEADROOM * REDUCED));
+    let (aa, bb) = (fold(a), fold(b));
+    carry_columns(&[
+        column::<0>(a, &aa, b, &bb),
+        column::<1>(a, &aa, b, &bb),
+        column::<2>(a, &aa, b, &bb),
+        column::<3>(a, &aa, b, &bb),
+        column::<4>(a, &aa, b, &bb),
+        column::<5>(a, &aa, b, &bb),
+        column::<6>(a, &aa, b, &bb),
+        column::<7>(a, &aa, b, &bb),
+    ])
+}
+
+/// Returns `a * a`, for limbs below [`HEADROOM`] times [`REDUCED`].
+#[target_feature(enable = "avx2")]
+fn sqr(a: &Limbs) -> Limbs {
+    debug_assert!(is_below(a, HEADROOM * REDUCED));
+    let aa = fold(a);
+    carry_columns(&[
+        column_sqr::<0>(a, &aa),
+        column_sqr::<1>(a, &aa),
+        column_sqr::<2>(a, &aa),
+        column_sqr::<3>(a, &aa),
+        column_sqr::<4>(a, &aa),
+        column_sqr::<5>(a, &aa),
+        column_sqr::<6>(a, &aa),
+        column_sqr::<7>(a, &aa),
+    ])
+}
+
+/// Exchanges lanes 0 and 1 with lanes 2 and 3 where the bits of `mask` are set.
+#[target_feature(enable = "avx2")]
+fn swap_pairs(a: &mut Limbs, mask: u64) {
+    let mask = _mm256_set1_epi64x(mask.cast_signed());
+    for i in 0..16 {
+        let limb = a[i / 8][i % 8];
+        let other = _mm256_permute4x64_epi64::<0x4e>(limb);
+        let both = _mm256_and_si256(_mm256_xor_si256(limb, other), mask);
+        a[i / 8][i % 8] = _mm256_xor_si256(limb, both);
+    }
+}

@@ -16,7 +16,7 @@ clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
 '''
 
 [tasks.format-check]
@@ -24,7 +24,7 @@ clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all --check -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
 '''
 
 [tasks.clippy]
