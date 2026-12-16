@@ -210,17 +210,18 @@ Points of the twisted Edwards curve `-x^2 + y^2 = 1 + d * x^2 * y^2` with `d = -
 | 1301 | `precompute_wnafs` | `precompute_wnafs`, `filled/ed448goldilocks/decaf.c:1528`, `filled/ed448goldilocks/decaf.c:1533` |
 | 1313 | `base_double_scalarmul_non_secret` | `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552` |
 | 1396 | `base_double_scalarmul_eq_non_secret` | none. It replaces `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552`, and `point_eq` in the verification, with the scalars of `src/scalar/lattice.rs` |
-| 1508 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
-| 1517 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
-| 1537 | `zeroize` | none, Rust only |
-| 1547 | `zeroize` | none, Rust only |
-| 1554 | `zeroize` | none, Rust only |
-| 1562 | `zeroize` | none, Rust only |
-| 1571 | `zeroize` | none, Rust only |
-| 1581 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
-| 1650 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
-| 1672 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
-| 1677 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
+| 1408 | `eq_with_split_non_secret` | none, Rust only |
+| 1524 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
+| 1533 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
+| 1553 | `zeroize` | none, Rust only |
+| 1563 | `zeroize` | none, Rust only |
+| 1570 | `zeroize` | none, Rust only |
+| 1578 | `zeroize` | none, Rust only |
+| 1587 | `zeroize` | none, Rust only |
+| 1597 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
+| 1666 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
+| 1688 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
+| 1693 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
 
 ### `src/elligator.rs`
 
@@ -286,7 +287,7 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/field/gcd.rs` | 227 | Inversion in the field by a constant-time extended binary GCD.  The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low words. This module runs the 29 outer iterations of the proof. |
 | `src/lib.rs` | 58 |  |
 | `src/repr.rs` | 35 | The byte representation the `ff` and `group` traits ask for. |
-| `src/scalar/lattice.rs` | 163 | Scalars as fractions of two integers of half the length, by lattice basis reduction in dimension two. The time of every function here depends on its inputs.  The algorithm is Algorithm 4 of Pornin, "Optimized lattice basis reduction in dimension 2, and fast Schnorr and EdDSA signature verification" (2020), with words dropped as in its section 3. The steps on words follow crrl (`src/backend/w64/lagrange.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs until the inner product stops shrinking. This module leaves at line 9 of the algorithm. |
+| `src/scalar/lattice.rs` | 174 | Scalars as fractions of two integers of half the length, by lattice basis reduction in dimension two. The time of every function here depends on its inputs.  The algorithm is Algorithm 4 of Pornin, "Optimized lattice basis reduction in dimension 2, and fast Schnorr and EdDSA signature verification" (2020), with words dropped as in its section 3. The steps on words follow crrl (`src/backend/w64/lagrange.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs until the inner product stops shrinking. This module leaves at line 9 of the algorithm. |
 | `src/scalars/ff.rs` | 112 | The traits of the `ff` crate for the scalars, the integers modulo the prime `l`. |
 | `src/scalars.rs` | 325 | The scalars of Decaf448 and of Ed448, integers modulo the order of the prime-order subgroup. |
 | `src/sign/pkcs8.rs` | 107 | The PKCS#8 and SPKI encodings of Ed448 keys, as in RFC 8410. |

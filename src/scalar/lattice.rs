@@ -31,6 +31,10 @@ const COORDINATE_WORDS: usize = 4;
 /// The bits of a squared norm ending the reduction, `t = len(l) + 1` of Algorithm 4, line 2.
 const TARGET_BITS: u32 = SCALAR_BITS as u32 + 1;
 
+/// The steps after which the reduction gives up. Section 2.4 of the paper bounds the iterations
+/// of its Algorithm 3 by `1 + 4 * ceil(log2 l)`.
+const MAX_STEPS: u32 = 1 + 4 * SCALAR_BITS as u32;
+
 /// A signed integer below `2^224` in absolute value.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct ShortInteger {
@@ -119,8 +123,14 @@ fn shift_and_add(acc: &mut [u64], rhs: &[u64], shift: u32, is_negated: bool) {
 }
 
 /// Returns `c0` and `c1` with `c0 = c1 * k` modulo the group order, `c1` not zero and
-/// `c0^2 + c1^2` below `2^447`. The time depends on `k`.
-pub(crate) fn split_non_secret(k: &Scalar) -> (ShortInteger, ShortInteger) {
+/// `c0^2 + c1^2` below `2^447`, or none if the reduction does not end within the steps the
+/// paper allows. The time depends on `k`.
+pub(crate) fn split_non_secret(k: &Scalar) -> Option<(ShortInteger, ShortInteger)> {
+    split_within(k, MAX_STEPS)
+}
+
+/// Returns the result of [`split_non_secret`] with at most `max_steps` steps.
+fn split_within(k: &Scalar, max_steps: u32) -> Option<(ShortInteger, ShortInteger)> {
     let (l, k) = (to_words(&SC_P), to_words(k));
 
     // The basis is `u = (l, 0)` and `v = (k, 1)`. Its coordinates are kept modulo `2^256`.
@@ -135,7 +145,7 @@ pub(crate) fn split_non_secret(k: &Scalar) -> (ShortInteger, ShortInteger) {
 
     // The words in use. The larger norm bounds the other norm and the inner product.
     let mut len = NORM_WORDS;
-    loop {
+    for _ in 0..=max_steps {
         if norm_u[..len].iter().rev().lt(norm_v[..len].iter().rev()) {
             mem::swap(&mut u0, &mut v0);
             mem::swap(&mut u1, &mut v1);
@@ -149,7 +159,7 @@ pub(crate) fn split_non_secret(k: &Scalar) -> (ShortInteger, ShortInteger) {
 
         let norm_v_bits = bit_length(&norm_v[..len]);
         if norm_v_bits <= TARGET_BITS {
-            return (ShortInteger::from_words(&v0), ShortInteger::from_words(&v1));
+            return Some((ShortInteger::from_words(&v0), ShortInteger::from_words(&v1)));
         }
 
         let shift = bit_length(&inner[..len]).saturating_sub(norm_v_bits);
@@ -160,4 +170,5 @@ pub(crate) fn split_non_secret(k: &Scalar) -> (ShortInteger, ShortInteger) {
         shift_and_add(&mut norm_u[..len], &inner[..len], shift + 1, is_negated);
         shift_and_add(&mut inner[..len], &norm_v[..len], shift, is_negated);
     }
+    None
 }

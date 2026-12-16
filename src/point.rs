@@ -1399,6 +1399,19 @@ impl Point {
         scalar2: &Scalar,
         base3: &Self,
     ) -> bool {
+        let split = lattice::split_non_secret(scalar2);
+        Self::eq_with_split_non_secret(scalar1, base2, scalar2, base3, split)
+    }
+
+    /// Returns the result of [`Self::base_double_scalarmul_eq_non_secret`], given the two
+    /// halves of `scalar2`, or by the full multiplication if there are none.
+    fn eq_with_split_non_secret(
+        scalar1: &Scalar,
+        base2: &Self,
+        scalar2: &Scalar,
+        base3: &Self,
+        split: Option<(lattice::ShortInteger, lattice::ShortInteger)>,
+    ) -> bool {
         const TABLE_BITS_VAR: usize = DECAF_WNAF_VAR_TABLE_BITS;
         const TABLE_BITS_PRE: usize = DECAF_WNAF_FIXED_TABLE_BITS;
         const NVAR: usize = SCALAR_BITS / (TABLE_BITS_VAR + 1) + 3;
@@ -1406,7 +1419,10 @@ impl Point {
 
         // `scalar2 = c0 / c1`, so `c1` times the difference of the two sides is `combo` below.
         // `c1` is not zero and the group has prime order, so only a difference of zero gives zero.
-        let (c0, c1) = lattice::split_non_secret(scalar2);
+        let Some((c0, c1)) = split else {
+            let sum = Self::base_double_scalarmul_non_secret(scalar1, base2, scalar2);
+            return bool::from(sum.point_eq(base3));
+        };
         let mut scalar_pre = scalar1.mul(&c1.abs);
         let (mut point2, mut point3) = (*base2, *base3);
         if c0.is_negative {

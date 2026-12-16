@@ -284,6 +284,16 @@ row(
     and squash("if len(Nv ) ≤ t then") in LATTICE_PAPER,
 )
 row(
+    "MAX_STEPS",
+    "scalar/lattice.rs",
+    "1 + 4 * 446 = 1785 steps, after which the reduction gives up",
+    f"{POR20B}, section 2.4: the iterations of Algorithm 3 are at most 1 + 4 ceil(log ||u||). "
+    "Algorithm 4 has no bound of its own in the paper, so the caller falls back to the full "
+    "multiplication",
+    squash(declaration("scalar/lattice.rs", "MAX_STEPS")) == "1+4*SCALAR_BITSasu32"
+    and squash("the number of iterations is at most 1 + 4") in LATTICE_PAPER,
+)
+row(
     "COORDINATE_WORDS",
     "scalar/lattice.rs",
     "4 words hold the r = floor((len(l) + 4) / 2) = 225 bits of a coordinate",

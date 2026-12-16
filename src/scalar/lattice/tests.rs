@@ -8,7 +8,7 @@ use proptest::prelude::*;
 
 use super::{
     COORDINATE_WORDS, SCALAR_WORDS, ShortInteger, TARGET_BITS, shift_and_add, bit_length, mul,
-    split_non_secret, to_words,
+    MAX_STEPS, split_non_secret, split_within, to_words,
 };
 use crate::scalar::{SC_P, SCALAR_SER_BYTES, Scalar};
 
@@ -68,7 +68,7 @@ fn algorithm_4(k: &BigInt) -> (BigInt, BigInt) {
 }
 
 fn assert_split(k: &BigInt) {
-    let (c0, c1) = split_non_secret(&scalar(k));
+    let (c0, c1) = split_non_secret(&scalar(k)).unwrap();
     let (c0, c1) = (value(&c0), value(&c1));
     let zero = BigInt::from(0);
     assert_eq!((&c0 - &c1 * k) % order(), zero, "{k}");
@@ -110,14 +110,22 @@ fn split_gives_a_short_fraction_at_the_edges() {
 #[test]
 fn split_of_zero_and_of_one_is_the_second_basis_vector() {
     for k in [0u8, 1] {
-        let (c0, c1) = split_non_secret(&scalar(&BigInt::from(k)));
+        let (c0, c1) = split_non_secret(&scalar(&BigInt::from(k))).unwrap();
         assert_eq!((value(&c0), value(&c1)), (BigInt::from(k), BigInt::from(1)));
     }
 }
 
 #[test]
+fn split_gives_up_after_the_allowed_steps() {
+    let k = scalar(&BigInt::from_bytes_le(Sign::Plus, &[0xa7; 55]));
+    assert!(split_within(&k, 3).is_none());
+    assert!(split_within(&k, MAX_STEPS).is_some());
+    assert_eq!(MAX_STEPS, 1785);
+}
+
+#[test]
 fn split_of_minus_one_has_a_negative_part() {
-    let (c0, c1) = split_non_secret(&Scalar::ZERO.sub(&Scalar::ONE));
+    let (c0, c1) = split_non_secret(&Scalar::ZERO.sub(&Scalar::ONE)).unwrap();
     assert_ne!(c0.is_negative, c1.is_negative);
     assert_eq!(value(&c0).magnitude(), value(&c1).magnitude());
 }

@@ -211,7 +211,10 @@ fn edge_scalars() -> [Scalar; 16] {
 }
 
 fn sums_to(a: &Scalar, p: &Point, b: &Scalar, sum: &Point) -> bool {
-    Point::base_double_scalarmul_eq_non_secret(a, p, b, sum)
+    let halved = Point::base_double_scalarmul_eq_non_secret(a, p, b, sum);
+    let full = Point::eq_with_split_non_secret(a, p, b, sum, None);
+    assert_eq!(halved, full);
+    halved
 }
 
 #[test]

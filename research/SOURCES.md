@@ -32,6 +32,7 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 | `COFACTOR` | `src/eddsa.rs` | cofactor 4 | RFC 7748, section 4.2; RFC 8032, section 5.2, table 2, row c |
 | `COMBS_N, COMBS_T, COMBS_S` | `src/point.rs` | 5 combs of 5 teeth, 18 apart | libdecaf `generator/curve_data.py`, `combs`; OpenSSL `point_448.h`; Hamburg 2015 [Ham15], section 5 |
 | `TARGET_BITS` | `src/scalar/lattice.rs` | a squared norm of t = len(l) + 1 = 447 bits ends the reduction | Pornin 2020 [Por20b], Algorithm 4, lines 2 and 9 |
+| `MAX_STEPS` | `src/scalar/lattice.rs` | 1 + 4 * 446 = 1785 steps, after which the reduction gives up | Pornin 2020 [Por20b], section 2.4: the iterations of Algorithm 3 are at most 1 + 4 ceil(log ||u||). Algorithm 4 has no bound of its own in the paper, so the caller falls back to the full multiplication |
 | `COORDINATE_WORDS` | `src/scalar/lattice.rs` | 4 words hold the r = floor((len(l) + 4) / 2) = 225 bits of a coordinate | Pornin 2020 [Por20b], Algorithm 4, line 2, and footnote 2, which allows a larger r; crrl `backend/w64/lagrange.rs`, `lagrange448_vartime`, keeps 256 bits as well |
 | `SCALAR_WORDS, NORM_WORDS` | `src/scalar/lattice.rs` | 7 words of 64 bits hold l, and 14 hold l^2 and one bit for the sign of the inner product | Pornin 2020 [Por20b], section 2.5: the norms need no more bits than l^2, and the inner product one more |
 | `DECAF_WINDOW_BITS` | `src/point.rs` | window of 5 bits in the variable-base multiplication | libdecaf `generator/curve_data.py`, `window_bits` |
