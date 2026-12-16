@@ -8,9 +8,10 @@ use super::{
     Keypair, Mode, PrivateKey, Signature, SigningError, decaf_ed448_convert_private_key_to_x448,
     decaf_ed448_derive_public_key, decaf_ed448_prehash_init, decaf_ed448_sign,
     decaf_ed448_sign_prehash, decaf_ed448_verify, decaf_ed448_verify_prehash,
+    derive_public_key_and_point,
 };
 use crate::point::{
-    EddsaPoint, decaf_ed448_convert_public_key_to_x448, decaf_x448_derive_public_key,
+    EddsaPoint, Point, decaf_ed448_convert_public_key_to_x448, decaf_x448_derive_public_key,
 };
 use vectors::{VECTORS, Vector};
 
@@ -336,5 +337,17 @@ proptest! {
         let x_private = decaf_ed448_convert_private_key_to_x448(&PrivateKey(secret_key));
         let x_public = decaf_ed448_convert_public_key_to_x448(&decaf_ed448_derive_public_key(&PrivateKey(secret_key)));
         prop_assert_eq!(decaf_x448_derive_public_key(&x_private), x_public);
+    }
+
+    #[test]
+    fn the_derived_point_is_the_decoding_of_the_public_key(
+        secret in prop::collection::vec(any::<u8>(), 57),
+    ) {
+        let mut secret_key = [0; 57];
+        secret_key.copy_from_slice(&secret);
+        let (public_key, point) = derive_public_key_and_point(&PrivateKey(secret_key));
+        let decoded = Point::point_decode_like_eddsa_and_mul_by_ratio(&public_key).unwrap();
+        prop_assert!(bool::from(point.point_eq(&decoded)));
+        prop_assert_eq!(public_key, decaf_ed448_derive_public_key(&PrivateKey(secret_key)));
     }
 }

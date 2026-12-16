@@ -74,6 +74,7 @@ the scalars act as a field on a group of prime order only.
 ## History
 
 - 2026-12-16: a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure and names.
+- 2026-12-16: an Ed448 verifying key keeps its decoded point, as the keys of [ed25519-dalek] do.
 
 ## Research
 
@@ -106,6 +107,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 [RFC 8032]: https://www.rfc-editor.org/rfc/rfc8032
 [RFC 8410]: https://www.rfc-editor.org/rfc/rfc8410
 [RFC 9496]: https://www.rfc-editor.org/rfc/rfc9496
+[ed25519-dalek]: https://docs.rs/ed25519-dalek
 [libdecaf]: https://sourceforge.net/projects/ed448goldilocks/
 [`rand_core`]: https://docs.rs/rand_core
 [`zeroize`]: https://docs.rs/zeroize

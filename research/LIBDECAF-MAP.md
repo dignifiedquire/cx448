@@ -249,18 +249,22 @@ Ed448 signatures of RFC 8032.  The functions follow `per_curve/eddsa.tmpl.c` of 
 | 195 | `decaf_ed448_prehash_init` | `decaf_ed448_prehash_init`, `filled/ed448goldilocks/eddsa.c:83` |
 | 200 | `decaf_ed448_convert_private_key_to_x448` | `decaf_ed448_convert_private_key_to_x448`, `filled/ed448goldilocks/eddsa.c:90` |
 | 209 | `decaf_ed448_derive_public_key` | `decaf_ed448_derive_public_key`, `filled/ed448goldilocks/eddsa.c:104` |
-| 234 | `decaf_ed448_sign_internal` | `decaf_ed448_sign_internal`, `filled/ed448goldilocks/eddsa.c:143` |
-| 300 | `decaf_ed448_sign` | `decaf_ed448_sign`, `filled/ed448goldilocks/eddsa.c:228` |
-| 319 | `decaf_ed448_sign_prehash` | `decaf_ed448_sign_prehash`, `filled/ed448goldilocks/eddsa.c:247` |
-| 337 | `private_key` | none, Rust only |
-| 342 | `public_key` | none, Rust only |
-| 347 | `decaf_ed448_derive_keypair` | `decaf_ed448_derive_keypair`, `filled/ed448goldilocks/eddsa.c:274` |
-| 355 | `decaf_ed448_keypair_extract_public_key` | `decaf_ed448_keypair_extract_public_key`, `filled/ed448goldilocks/eddsa.c:282` |
-| 362 | `decaf_ed448_keypair_extract_private_key` | `decaf_ed448_keypair_extract_private_key`, `filled/ed448goldilocks/eddsa.c:289` |
-| 373 | `decaf_ed448_keypair_sign` | `decaf_ed448_keypair_sign`, `filled/ed448goldilocks/eddsa.c:302` |
-| 387 | `decaf_ed448_keypair_sign_prehash` | `decaf_ed448_keypair_sign_prehash`, `filled/ed448goldilocks/eddsa.c:315` |
-| 402 | `decaf_ed448_verify` | `decaf_ed448_verify`, `filled/ed448goldilocks/eddsa.c:335` |
-| 460 | `decaf_ed448_verify_prehash` | `decaf_ed448_verify_prehash`, `filled/ed448goldilocks/eddsa.c:400` |
+| 221 | `derive_public_key_and_point` | none, Rust only |
+| 251 | `decaf_ed448_sign_internal` | `decaf_ed448_sign_internal`, `filled/ed448goldilocks/eddsa.c:143` |
+| 317 | `decaf_ed448_sign` | `decaf_ed448_sign`, `filled/ed448goldilocks/eddsa.c:228` |
+| 336 | `decaf_ed448_sign_prehash` | `decaf_ed448_sign_prehash`, `filled/ed448goldilocks/eddsa.c:247` |
+| 354 | `private_key` | none, Rust only |
+| 359 | `public_key` | none, Rust only |
+| 364 | `decaf_ed448_derive_keypair` | `decaf_ed448_derive_keypair`, `filled/ed448goldilocks/eddsa.c:274` |
+| 369 | `derive_with_point` | none, Rust only |
+| 379 | `decaf_ed448_keypair_extract_public_key` | `decaf_ed448_keypair_extract_public_key`, `filled/ed448goldilocks/eddsa.c:282` |
+| 386 | `decaf_ed448_keypair_extract_private_key` | `decaf_ed448_keypair_extract_private_key`, `filled/ed448goldilocks/eddsa.c:289` |
+| 397 | `decaf_ed448_keypair_sign` | `decaf_ed448_keypair_sign`, `filled/ed448goldilocks/eddsa.c:302` |
+| 411 | `decaf_ed448_keypair_sign_prehash` | `decaf_ed448_keypair_sign_prehash`, `filled/ed448goldilocks/eddsa.c:315` |
+| 426 | `decaf_ed448_verify` | `decaf_ed448_verify`, `filled/ed448goldilocks/eddsa.c:335` |
+| 447 | `verify_decoded` | none, Rust only |
+| 501 | `decaf_ed448_verify_prehash` | `decaf_ed448_verify_prehash`, `filled/ed448goldilocks/eddsa.c:400` |
+| 517 | `verify_prehash_decoded` | none, Rust only |
 
 ### `src/point/tables.rs`
 
@@ -282,5 +286,5 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/scalars.rs` | 325 | The scalars of Decaf448 and of Ed448, integers modulo the order of the prime-order subgroup. |
 | `src/sign/pkcs8.rs` | 107 | The PKCS#8 and SPKI encodings of Ed448 keys, as in RFC 8410. |
 | `src/sign/signature.rs` | 59 | The traits of the `signature` crate for Ed448. |
-| `src/sign.rs` | 367 | Ed448 keys and signatures of RFC 8032. |
+| `src/sign.rs` | 400 | Ed448 keys and signatures of RFC 8032. |
 | `src/x448.rs` | 216 | X448 key agreement of RFC 7748. |

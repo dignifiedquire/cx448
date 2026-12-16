@@ -15,8 +15,8 @@ use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
     eddsa::{
-        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SigningError, decaf_ed448_verify,
-        decaf_ed448_verify_prehash,
+        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SigningError, verify_decoded,
+        verify_prehash_decoded,
     },
     point::{EddsaPoint, Point},
 };
@@ -95,6 +95,7 @@ impl fmt::Debug for Signature {
 #[derive(Clone)]
 pub struct SigningKey {
     keypair: Keypair,
+    verifying_key: VerifyingKey,
 }
 
 impl SigningKey {
@@ -121,7 +122,7 @@ impl SigningKey {
     /// Returns the public key.
     #[must_use]
     pub fn verifying_key(&self) -> VerifyingKey {
-        VerifyingKey(*self.keypair.public_key())
+        self.verifying_key
     }
 
     /// Returns the signature of `message` with an empty context, the "Ed448" mode.
@@ -184,8 +185,14 @@ impl From<SecretKey> for SigningKey {
 
 impl From<&SecretKey> for SigningKey {
     fn from(secret: &SecretKey) -> Self {
+        let (keypair, point) = Keypair::derive_with_point(&PrivateKey(*secret));
+        let verifying_key = VerifyingKey {
+            compressed: *keypair.public_key(),
+            point,
+        };
         Self {
-            keypair: Keypair::decaf_ed448_derive_keypair(&PrivateKey(*secret)),
+            keypair,
+            verifying_key,
         }
     }
 }
@@ -240,8 +247,12 @@ impl Drop for SigningKey {
 impl zeroize::ZeroizeOnDrop for SigningKey {}
 
 /// An Ed448 public key.
-#[derive(Clone, Copy, Eq, PartialEq)]
-pub struct VerifyingKey(EddsaPoint);
+// Invariant: `point` is the decoding of `compressed`.
+#[derive(Clone, Copy)]
+pub struct VerifyingKey {
+    compressed: EddsaPoint,
+    point: Point,
+}
 
 impl VerifyingKey {
     /// Returns the public key with the given bytes.
@@ -250,25 +261,23 @@ impl VerifyingKey {
     ///
     /// If the bytes do not encode a point of the curve.
     pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SigningError> {
-        let encoding = EddsaPoint(*bytes);
-        let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&encoding);
-        if bool::from(point.is_some()) {
-            Ok(Self(encoding))
-        } else {
-            Err(SigningError::InvalidPublicKeyBytes)
-        }
+        let compressed = EddsaPoint(*bytes);
+        let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&compressed);
+        Option::<Point>::from(point)
+            .map(|point| Self { compressed, point })
+            .ok_or(SigningError::InvalidPublicKeyBytes)
     }
 
     /// Returns the bytes of the public key.
     #[must_use]
     pub fn to_bytes(&self) -> PointBytes {
-        self.0.0
+        self.compressed.0
     }
 
     /// Returns the bytes of the public key.
     #[must_use]
     pub fn as_bytes(&self) -> &PointBytes {
-        &self.0.0
+        &self.compressed.0
     }
 
     /// Verifies `signature` on `message` with an empty context, the "Ed448" mode.
@@ -295,7 +304,14 @@ impl VerifyingKey {
         context: &[u8],
         message: &[u8],
     ) -> Result<(), SigningError> {
-        decaf_ed448_verify(&signature.0, &self.0, message, Mode::Ed448, context)
+        verify_decoded(
+            &signature.0,
+            &self.compressed,
+            &self.point,
+            message,
+            Mode::Ed448,
+            context,
+        )
     }
 
     /// Verifies `signature` on the message that `prehash` has absorbed, with `context`, the
@@ -312,7 +328,13 @@ impl VerifyingKey {
         context: &[u8],
         prehash: &Shake256,
     ) -> Result<(), SigningError> {
-        decaf_ed448_verify_prehash(&signature.0, &self.0, prehash, context)
+        verify_prehash_decoded(
+            &signature.0,
+            &self.compressed,
+            &self.point,
+            prehash,
+            context,
+        )
     }
 
     /// Verifies `signature` on a message whose 64 bytes of SHAKE256 output are
@@ -329,9 +351,10 @@ impl VerifyingKey {
         context: &[u8],
         prehashed_message: &[u8; EDDSA_PREHASH_BYTES],
     ) -> Result<(), SigningError> {
-        decaf_ed448_verify(
+        verify_decoded(
             &signature.0,
-            &self.0,
+            &self.compressed,
+            &self.point,
             prehashed_message,
             Mode::Ed448ph,
             context,
@@ -341,13 +364,21 @@ impl VerifyingKey {
 
 impl AsRef<[u8]> for VerifyingKey {
     fn as_ref(&self) -> &[u8] {
-        &self.0.0
+        &self.compressed.0
     }
 }
 
+impl PartialEq for VerifyingKey {
+    fn eq(&self, other: &Self) -> bool {
+        self.compressed == other.compressed
+    }
+}
+
+impl Eq for VerifyingKey {}
+
 impl Hash for VerifyingKey {
     fn hash<H: Hasher>(&self, state: &mut H) {
-        self.0.hash(state);
+        self.compressed.hash(state);
     }
 }
 
@@ -362,6 +393,8 @@ impl TryFrom<&[u8]> for VerifyingKey {
 
 impl fmt::Debug for VerifyingKey {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.debug_tuple("VerifyingKey").field(&self.0.0).finish()
+        f.debug_tuple("VerifyingKey")
+            .field(&self.compressed.0)
+            .finish()
     }
 }

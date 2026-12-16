@@ -209,6 +209,16 @@ pub fn decaf_ed448_convert_private_key_to_x448(
 pub fn decaf_ed448_derive_public_key(
     privkey: &PrivateKey,
 ) -> EddsaPoint {
+    derive_public_key_and_point(privkey).0
+}
+
+/// Returns the public key of `privkey`, and the point that
+/// [`Point::point_decode_like_eddsa_and_mul_by_ratio`] decodes it to.
+///
+/// libdecaf has no such function. Its `eddsa.tmpl.h` documents that encoding multiplies by
+/// `EDDSA_ENCODE_RATIO` and decoding by `EDDSA_DECODE_RATIO`, so the decoded point is the
+/// product of the two ratios times the encoded one.
+pub fn derive_public_key_and_point(privkey: &PrivateKey) -> (EddsaPoint, Point) {
     // only this much used for keygen
     let mut secret_scalar_ser: [u8; DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(&privkey.0);
     clamp(&mut secret_scalar_ser);
@@ -227,8 +237,15 @@ pub fn decaf_ed448_derive_public_key(
 
     let pubkey = p.point_mul_by_ratio_and_encode_like_eddsa();
 
+    let mut point = p;
+    let mut c = 1;
+    while c < EDDSA_ENCODE_RATIO * EDDSA_DECODE_RATIO {
+        point = point.point_double();
+        c <<= 1;
+    }
+
     decaf_bzero!(secret_scalar, p);
-    pubkey
+    (pubkey, point)
 }
 
 fn decaf_ed448_sign_internal(
@@ -345,10 +362,17 @@ impl Keypair {
 
     /// Returns the key pair of `privkey`.
     pub fn decaf_ed448_derive_keypair(privkey: &PrivateKey) -> Self {
-        Self {
+        Self::derive_with_point(privkey).0
+    }
+
+    /// Returns the key pair of `privkey`, and the point its public key decodes to.
+    pub fn derive_with_point(privkey: &PrivateKey) -> (Self, Point) {
+        let (pubkey, point) = derive_public_key_and_point(privkey);
+        let keypair = Self {
             privkey: privkey.clone(),
-            pubkey: decaf_ed448_derive_public_key(privkey),
-        }
+            pubkey,
+        };
+        (keypair, point)
     }
 
     /// Returns the public key.
@@ -410,7 +434,24 @@ pub fn decaf_ed448_verify(
     let Some(pk_point) = Option::<Point>::from(pk_point) else {
         return Err(SigningError::InvalidPublicKeyBytes);
     };
+    verify_decoded(signature, pubkey, &pk_point, message, mode, context)
+}
 
+/// Verifies as [`decaf_ed448_verify`], with `pk_point` the point that `pubkey` decodes to.
+///
+/// libdecaf has no such function. It saves the decoding of a key that verifies more than once.
+///
+/// # Errors
+///
+/// If the signature does not verify, or `context` is longer than 255 bytes.
+pub fn verify_decoded(
+    signature: &Signature,
+    pubkey: &EddsaPoint,
+    pk_point: &Point,
+    message: &[u8],
+    mode: Mode,
+    context: &[u8],
+) -> Result<(), SigningError> {
     let r_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&signature.r);
     let Some(r_point) = Option::<Point>::from(r_point) else {
         return Err(SigningError::InvalidSignatureRComponent);
@@ -444,7 +485,7 @@ pub fn decaf_ed448_verify(
 
     // pk_point = -c(x(P)) + (cx + k)G = kG
     let pk_point =
-        Point::base_double_scalarmul_non_secret(&response_scalar, &pk_point, &challenge_scalar);
+        Point::base_double_scalarmul_non_secret(&response_scalar, pk_point, &challenge_scalar);
     if bool::from(pk_point.point_eq(&r_point)) {
         Ok(())
     } else {
@@ -465,6 +506,23 @@ pub fn decaf_ed448_verify_prehash(
 ) -> Result<(), SigningError> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
     decaf_ed448_verify(signature, pubkey, &hash_output, Mode::Ed448ph, context)
+}
+
+/// Verifies as [`decaf_ed448_verify_prehash`], with `pk_point` the point that `pubkey`
+/// decodes to.
+///
+/// # Errors
+///
+/// If the signature does not verify, or `context` is longer than 255 bytes.
+pub fn verify_prehash_decoded(
+    signature: &Signature,
+    pubkey: &EddsaPoint,
+    pk_point: &Point,
+    hash: &Shake256,
+    context: &[u8],
+) -> Result<(), SigningError> {
+    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+    verify_decoded(signature, pubkey, pk_point, &hash_output, Mode::Ed448ph, context)
 }
 
 #[cfg(test)]
