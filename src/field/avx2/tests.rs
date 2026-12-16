@@ -150,6 +150,18 @@ proptest! {
     }
 
     #[test]
+    fn sqrn_repeats_the_squaring(a in lanes(LOOSE), n in 1u32..9) {
+        let limbs = x4(&a).sqrn(n).limbs();
+        for k in 0..4 {
+            let mut expected = a[k];
+            for _ in 0..n {
+                expected = arch_32::sqr(&expected);
+            }
+            prop_assert_eq!(limbs[k], expected);
+        }
+    }
+
+    #[test]
     fn add_nr_matches_the_scalar_backends(a in lanes(LOOSE), b in lanes(LOOSE)) {
         check_add_nr(&a, &b);
     }

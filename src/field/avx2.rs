@@ -191,6 +191,16 @@ impl FieldElementX4 {
         Self(unsafe { sqr(&self.0) })
     }
 
+    /// Returns `self^(2^n)` in every lane, for `n` of at least one.
+    ///
+    /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
+    pub fn sqrn(&self, n: u32) -> Self {
+        // SAFETY: `sqrn` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
+        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { sqrn(&self.0, n) })
+    }
+
     /// Exchanges elements 0 and 1 with elements 2 and 3 if `swap` is set.
     pub fn cond_swap_pairs(&mut self, swap: Choice) {
         let mask = u64::conditional_select(&0, &u64::MAX, swap);
@@ -489,6 +499,20 @@ fn sqr(a: &Limbs) -> Limbs {
         column_sqr::<6>(a, &aa),
         column_sqr::<7>(a, &aa),
     ])
+}
+
+/// Returns `a^(2^n)`, for `n` of at least one and limbs below [`HEADROOM`] times [`REDUCED`].
+#[target_feature(enable = "avx2")]
+fn sqrn(a: &Limbs, n: u32) -> Limbs {
+    debug_assert!(n > 0);
+    // Two buffers take the results in turn. A squaring into its own operand would go through a
+    // third one and a copy.
+    let mut y = sqr(a);
+    for _ in 0..(n - 1) / 2 {
+        let t = sqr(&y);
+        y = sqr(&t);
+    }
+    if n.is_multiple_of(2) { sqr(&y) } else { y }
 }
 
 /// Exchanges lanes 0 and 1 with lanes 2 and 3 where the bits of `mask` are set.
