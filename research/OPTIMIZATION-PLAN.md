@@ -38,15 +38,25 @@ Primitives, nanoseconds unless marked, same harness:
 | Primitive | M4: cx448 | Best rival | EPYC: cx448 | Best rival | Xeon: cx448 | Best rival |
 |---|---:|---:|---:|---:|---:|---:|
 | Field multiplication | 14.2 | 14.2 libdecaf | 44.0 | 40.5 libdecaf | 37.8 | 39.7 libdecaf |
-| Field squaring | 14.5 | 11.0 fiat | 38.0 | 33.0 OpenSSL | 33.8 | 26.2 fiat |
-| Field inversion | 6.17 µs | 2.75 µs crrl | 16.82 µs | 5.28 µs crrl | 14.73 µs | 4.91 µs crrl |
+| Field squaring | 12.1 | 10.6 fiat | 38.0 | 33.0 OpenSSL | 33.8 | 26.2 fiat |
+| Field inversion | 3.30 µs | 2.64 µs crrl | 16.82 µs | 5.28 µs crrl | 14.73 µs | 4.91 µs crrl |
 
 Two facts here were missing from the first draft.
 
 - **Inversion is 2.2 to 3.2 times slower than crrl's.** cx448 uses libdecaf's Fermat chain (447
   squarings). crrl uses a constant-time binary GCD.
-- **Squaring is 15% to 32% slower than the best rival**, and the best rival is fiat's schoolbook
-  squaring with 36 products, not libdecaf's Karatsuba squaring with 30.
+- **Squaring is slower than the best rival**, and the best rival is fiat's schoolbook squaring
+  with 36 products, not libdecaf's Karatsuba squaring with 30. On the M4 the gap is 14%.
+
+Corrections of 2026-12-16, after the first two steps:
+
+- The M4 column of the squaring row was wrong in the first version of this plan (14.5 ns). The
+  harness passed the operand of cx448 by value through `black_box`, and the operands of the
+  others by reference. With the same form for all, cx448 squares in 12.1 ns and libdecaf in
+  11.8 ns, and the machine code of the two is the same within seven instructions. The server
+  columns of that row still come from the old form and are to be measured again.
+- The inversion row shows the M4 after A1. Before it, cx448 took 6.17 µs. The server columns
+  are from before A1.
 
 ## What each track can reach
 
@@ -98,9 +108,9 @@ The figures in this section are arithmetic on the measured primitives, not measu
 
 ### A2. Squaring
 
-- **Measured:** see the primitive table. fiat's squaring beats ours by 24% on the M4 and by 22%
-  on the Xeon with more products. Inventory section 15 already notes that the product count does
-  not decide this.
+- **Measured:** see the primitive table. fiat's squaring beats ours by 14% on the M4, with more
+  products. Inventory section 15 already notes that the product count does not decide this. The
+  server figures wait for a new measurement.
 - **Applies to:** every operation. A square root is 445 squarings, a doubling holds 4.
 - **Size:** each nanosecond per squaring is worth about 0.45 µs per decoding or encoding and
   about 1.8 µs per variable-base multiplication (445 doublings).
@@ -139,7 +149,7 @@ the reading supports.
 
 ### B1. Squaring on aarch64 against libdecaf
 
-Same 30 products, 15% slower. Covered by the reading in A2.
+Dropped. The gap was an artifact of the harness, see the corrections above.
 
 ### B2. Stack stores in the x86-64 field on AMD
 
@@ -217,9 +227,10 @@ The goal cannot be claimed with the present harness.
 ## Order
 
 1. **M:** hp-ecc-vec and rfc7748_precomputed in the harness, so that targets and results share
-   one measurement.
-2. **A1:** inversion. Largest projected gain for the least code, on every machine.
-3. **A2 with B1:** squaring.
+   one measurement. Done for the two servers.
+2. **A1:** inversion. Done in `f2f786e`.
+3. **A2:** squaring, after the primitives are measured again on the servers with the corrected
+   harness.
 4. **A3:** verification.
 5. Re-measure and restate this plan.
 6. **A4, A5, B3.**
