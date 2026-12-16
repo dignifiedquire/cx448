@@ -358,6 +358,16 @@ impl ConditionallySelectable for FieldElement {
             Word::conditional_select(&a.0[i], &b.0[i], choice)
         }))
     }
+
+    /// Swaps in one pass, as `constant_time_cond_swap` of libdecaf.
+    fn conditional_swap(a: &mut Self, b: &mut Self, choice: Choice) {
+        let mask = Word::conditional_select(&0, &Word::MAX, choice);
+        for (x, y) in a.0.iter_mut().zip(b.0.iter_mut()) {
+            let both = (*x ^ *y) & mask;
+            *x ^= both;
+            *y ^= both;
+        }
+    }
 }
 
 #[cfg(feature = "zeroize")]
