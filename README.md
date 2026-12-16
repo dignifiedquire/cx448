@@ -102,7 +102,7 @@ Ed448 verification multiplies by the cofactor, as [RFC 8032], section 5.2.7, spe
 
 ## License
 
-Copyright 2026 The cx448 Authors.
+Copyright 2026 dignifiedquire.
 
 This project is licensed under either of
 
