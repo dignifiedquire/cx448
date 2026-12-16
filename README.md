@@ -73,7 +73,7 @@ the scalars act as a field on a group of prime order only.
 
 ## History
 
-- 0.2: a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure and names.
+- 2026-12-16: a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure and names.
 
 ## Research
 
