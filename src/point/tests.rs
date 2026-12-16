@@ -10,9 +10,9 @@ use hex_literal::hex;
 
 use super::{
     DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point, Precomputed,
-    TWISTED_D, XCoordinate, XPrivateKey, constant_time_insert, constant_time_lookup,
-    decaf_ed448_convert_public_key_to_x448, decaf_x448, decaf_x448_derive_public_key,
-    decaf_x448_generate_key, gf_batch_invert, tables,
+    TWISTED_D, WNAF_SPLIT_BITS, XCoordinate, XPrivateKey, constant_time_insert,
+    constant_time_lookup, decaf_ed448_convert_public_key_to_x448, decaf_x448,
+    decaf_x448_derive_public_key, decaf_x448_generate_key, gf_batch_invert, tables,
 };
 use crate::{
     field::{FieldElement, SER_BYTES},
@@ -180,6 +180,38 @@ fn insert_writes_nothing_past_the_table() {
             assert_eq!(point_bytes(entry), point_bytes(original));
         }
     }
+}
+
+fn power_of_two(bit: usize) -> Scalar {
+    let mut limbs = [0; 7];
+    limbs[bit / 64] = 1 << (bit % 64);
+    Scalar::literal(limbs)
+}
+
+fn edge_scalars() -> [Scalar; 16] {
+    let one = Scalar::ONE;
+    [
+        Scalar::ZERO,
+        one,
+        one.add(&one),
+        Scalar::ZERO.sub(&one),
+        Scalar::ZERO.sub(&one).sub(&one),
+        one.halve(),
+        power_of_two(222),
+        power_of_two(223).sub(&one),
+        power_of_two(223),
+        power_of_two(223).add(&one),
+        power_of_two(224).sub(&one),
+        power_of_two(224),
+        power_of_two(225).sub(&one),
+        power_of_two(225),
+        power_of_two(225).add(&one),
+        power_of_two(445),
+    ]
+}
+
+fn sums_to(a: &Scalar, p: &Point, b: &Scalar, sum: &Point) -> bool {
+    Point::base_double_scalarmul_eq_non_secret(a, p, b, sum)
 }
 
 #[test]
@@ -482,6 +514,83 @@ fn base_double_scalarmul_non_secret_handles_zero_scalars() {
         multiply(&five, &five).point_encode(),
         vectors::MULTIPLES[15]
     );
+}
+
+#[test]
+fn the_split_table_holds_the_odd_multiples_of_the_generator_doubled_225_times() {
+    assert_eq!(WNAF_SPLIT_BITS, 225);
+    let mut shifted = Point::BASE;
+    for _ in 0..WNAF_SPLIT_BITS {
+        shifted = shifted.point_double();
+    }
+    let table = Point::precompute_wnafs(&shifted);
+    for (computed, stored) in table.iter().zip(tables::PRECOMPUTED_WNAF_225) {
+        assert_eq!(computed.a.serialize(), stored.a.serialize());
+        assert_eq!(computed.b.serialize(), stored.b.serialize());
+        assert_eq!(computed.c.serialize(), stored.c.serialize());
+    }
+}
+
+#[test]
+fn base_double_scalarmul_eq_non_secret_agrees_with_the_full_size_scalars_at_the_edges() {
+    let p = Point::BASE.point_scalarmul(&Scalar::set_unsigned(7));
+    for a in &edge_scalars() {
+        for b in &edge_scalars() {
+            let sum = Point::base_double_scalarmul_non_secret(a, &p, b);
+            let (a_bytes, b_bytes) = (a.encode(), b.encode());
+            assert!(sums_to(a, &p, b, &sum), "{a_bytes:02x?} {b_bytes:02x?}");
+            assert!(sums_to(a, &p, b, &sum.point_debugging_torque()));
+            assert!(!sums_to(a, &p, b, &sum.point_add(&Point::BASE)), "{a_bytes:02x?} {b_bytes:02x?}");
+            assert!(!sums_to(a, &p, b, &sum.point_sub(&p)), "{a_bytes:02x?} {b_bytes:02x?}");
+        }
+    }
+}
+
+#[test]
+fn base_double_scalarmul_eq_non_secret_handles_the_identity() {
+    let (zero, five) = (Scalar::ZERO, Scalar::set_unsigned(5));
+    let identity = Point::IDENTITY;
+    let torsion = identity.point_debugging_torque();
+    for neutral in [identity, torsion] {
+        assert!(sums_to(&zero, &neutral, &zero, &neutral));
+        assert!(sums_to(&zero, &Point::BASE, &zero, &neutral));
+        assert!(sums_to(&zero, &neutral, &five, &neutral));
+        assert!(!sums_to(&five, &neutral, &five, &neutral));
+        assert!(!sums_to(&zero, &Point::BASE, &five, &neutral));
+        assert!(!sums_to(&zero, &neutral, &zero, &Point::BASE));
+    }
+    let fifth = Point::BASE.point_scalarmul(&five);
+    assert!(sums_to(&five, &identity, &five, &fifth));
+    assert!(sums_to(&zero, &Point::BASE, &five, &fifth));
+    assert!(sums_to(&five, &Point::BASE, &Scalar::ZERO.sub(&five), &torsion));
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(192))]
+
+    #[test]
+    fn base_double_scalarmul_eq_non_secret_agrees_with_the_full_size_scalars(
+        p in point(),
+        q in point(),
+        a in scalar(),
+        b in scalar(),
+        factor in any::<[u8; 56]>(),
+    ) {
+        let sum = Point::base_double_scalarmul_non_secret(&a, &p, &b);
+        prop_assert!(sums_to(&a, &p, &b, &sum));
+        prop_assert_eq!(sums_to(&a, &p, &b, &q), bool::from(sum.point_eq(&q)));
+        prop_assert!(!sums_to(&a, &p, &b, &sum.point_add(&Point::BASE)));
+        prop_assert!(!sums_to(&a.add(&Scalar::ONE), &p, &b, &sum));
+        prop_assert_eq!(
+            sums_to(&a, &p, &b.add(&Scalar::ONE), &sum),
+            bool::from(p.point_eq(&Point::IDENTITY))
+        );
+
+        let (p, sum) = (p.point_debugging_torque(), sum.point_debugging_pscale(&factor));
+        prop_assert!(sums_to(&a, &p, &b, &sum));
+        prop_assert!(sums_to(&a, &p, &b, &sum.point_debugging_torque()));
+        prop_assert!(!sums_to(&a, &p, &b, &sum.point_negate().point_add(&Point::BASE)));
+    }
 }
 
 proptest! {

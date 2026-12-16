@@ -14,6 +14,8 @@
     reason = "the word arithmetic keeps the low word of a chain, and the width of a word depends on the target"
 )]
 
+pub(crate) mod lattice;
+
 use core::array;
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};

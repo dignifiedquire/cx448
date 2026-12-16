@@ -126,31 +126,31 @@ Scalars modulo the order of the prime-order subgroup, `q = 2^446 - 1381806680989
 
 | Line | Function | libdecaf |
 |---:|---|---|
-| 93 | `limbs` | none, Rust only |
-| 106 | `literal` | none, Rust only |
-| 118 | `sc_subx` | `sc_subx`, `filled/ed448goldilocks/scalar.c:40` |
-| 139 | `sc_montmul` | `sc_montmul`, `filled/ed448goldilocks/scalar.c:64` |
-| 178 | `mul` | `scalar_mul`, `filled/ed448goldilocks/scalar.c:102` |
-| 184 | `sc_montsqr` | `sc_montsqr`, `filled/ed448goldilocks/scalar.c:112` |
-| 189 | `limbs` | none, Rust only |
-| 194 | `recode` | `scalar_add` then `scalar_halve` at the head of each multiplication, `filled/ed448goldilocks/decaf.c:552` |
-| 199 | `invert` | `scalar_invert`, `filled/ed448goldilocks/scalar.c:116` |
-| 261 | `sub` | `scalar_sub`, `filled/ed448goldilocks/scalar.c:178` |
-| 266 | `add` | `scalar_add`, `filled/ed448goldilocks/scalar.c:186` |
-| 278 | `set_unsigned` | `scalar_set_unsigned`, `filled/ed448goldilocks/scalar.c:202` |
-| 289 | `eq` | `scalar_eq`, `filled/ed448goldilocks/scalar.c:217` |
-| 298 | `scalar_decode_short` | `scalar_decode_short`, `filled/ed448goldilocks/scalar.c:229` |
-| 309 | `reduce_and_check_range` | the second half of `scalar_decode`, `filled/ed448goldilocks/scalar.c:244` |
-| 325 | `decode` | `scalar_decode`, `filled/ed448goldilocks/scalar.c:244` |
-| 331 | `decode_reduce` | `scalar_decode` with its result ignored, `filled/ed448goldilocks/scalar.c:244` |
-| 337 | `decode_long` | `scalar_decode_long`, `filled/ed448goldilocks/scalar.c:267` |
-| 359 | `encode` | `scalar_encode`, `filled/ed448goldilocks/scalar.c:305` |
-| 369 | `cond_sel` | `scalar_cond_sel`, `filled/ed448goldilocks/scalar.c:317` |
-| 376 | `halve` | `scalar_halve`, `filled/ed448goldilocks/scalar.c:326` |
-| 397 | `default` | none, Rust only |
-| 403 | `conditional_select` | none, Rust only |
-| 410 | `zeroize` | none, Rust only |
-| 417 | `zeroize` | none, Rust only |
+| 95 | `limbs` | none, Rust only |
+| 108 | `literal` | none, Rust only |
+| 120 | `sc_subx` | `sc_subx`, `filled/ed448goldilocks/scalar.c:40` |
+| 141 | `sc_montmul` | `sc_montmul`, `filled/ed448goldilocks/scalar.c:64` |
+| 180 | `mul` | `scalar_mul`, `filled/ed448goldilocks/scalar.c:102` |
+| 186 | `sc_montsqr` | `sc_montsqr`, `filled/ed448goldilocks/scalar.c:112` |
+| 191 | `limbs` | none, Rust only |
+| 196 | `recode` | `scalar_add` then `scalar_halve` at the head of each multiplication, `filled/ed448goldilocks/decaf.c:552` |
+| 201 | `invert` | `scalar_invert`, `filled/ed448goldilocks/scalar.c:116` |
+| 263 | `sub` | `scalar_sub`, `filled/ed448goldilocks/scalar.c:178` |
+| 268 | `add` | `scalar_add`, `filled/ed448goldilocks/scalar.c:186` |
+| 280 | `set_unsigned` | `scalar_set_unsigned`, `filled/ed448goldilocks/scalar.c:202` |
+| 291 | `eq` | `scalar_eq`, `filled/ed448goldilocks/scalar.c:217` |
+| 300 | `scalar_decode_short` | `scalar_decode_short`, `filled/ed448goldilocks/scalar.c:229` |
+| 311 | `reduce_and_check_range` | the second half of `scalar_decode`, `filled/ed448goldilocks/scalar.c:244` |
+| 327 | `decode` | `scalar_decode`, `filled/ed448goldilocks/scalar.c:244` |
+| 333 | `decode_reduce` | `scalar_decode` with its result ignored, `filled/ed448goldilocks/scalar.c:244` |
+| 339 | `decode_long` | `scalar_decode_long`, `filled/ed448goldilocks/scalar.c:267` |
+| 361 | `encode` | `scalar_encode`, `filled/ed448goldilocks/scalar.c:305` |
+| 371 | `cond_sel` | `scalar_cond_sel`, `filled/ed448goldilocks/scalar.c:317` |
+| 378 | `halve` | `scalar_halve`, `filled/ed448goldilocks/scalar.c:326` |
+| 399 | `default` | none, Rust only |
+| 405 | `conditional_select` | none, Rust only |
+| 412 | `zeroize` | none, Rust only |
+| 419 | `zeroize` | none, Rust only |
 
 ### `src/point.rs`
 
@@ -158,68 +158,69 @@ Points of the twisted Edwards curve `-x^2 + y^2 = 1 + d * x^2 * y^2` with `d = -
 
 | Line | Function | libdecaf |
 |---:|---|---|
-| 83 | `fmt` | none, Rust only |
-| 191 | `skip_if` | the `before_double` argument |
-| 211 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
-| 219 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
-| 239 | `default` | none, Rust only |
-| 245 | `conditional_select` | none, Rust only |
-| 266 | `recode_wnaf` | `recode_wnaf`, `filled/ed448goldilocks/decaf.c:1439` |
-| 330 | `constant_time_insert` | `constant_time_insert`, `src/include/constant_time.h:194` |
-| 337 | `fixed_window` | the code under `Fetch another block of bits`, `filled/ed448goldilocks/decaf.c:565` |
-| 354 | `gf_batch_invert` | `gf_batch_invert`, `filled/ed448goldilocks/decaf.c:866` |
-| 373 | `batch_normalize_niels` | `batch_normalize_niels`, `filled/ed448goldilocks/decaf.c:891` |
-| 394 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 404 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 419 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 435 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 444 | `word_is_zero` | `word_is_zero`, `src/include/arch_ref64/arch_intrinsics.h:11` |
-| 454 | `constant_time_lookup` | `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 507 | `deisogenize` | `deisogenize`, `filled/ed448goldilocks/decaf.c:146`, `filled/ed448goldilocks/decaf.c:156`, `filled/ed448goldilocks/elligator.c:29` |
-| 541 | `point_encode` | `point_encode`, `filled/ed448goldilocks/decaf.c:244` |
-| 548 | `point_decode` | `point_decode`, `filled/ed448goldilocks/decaf.c:250` |
-| 605 | `point_sub` | `point_sub`, `filled/ed448goldilocks/decaf.c:303` |
-| 634 | `point_add` | `point_add`, `filled/ed448goldilocks/decaf.c:335` |
-| 663 | `double_in_place` | `point_double_internal` called with `p == q`, `filled/ed448goldilocks/decaf.c:368` |
-| 688 | `point_double_internal` | `point_double_internal`, `filled/ed448goldilocks/decaf.c:368` |
-| 695 | `point_double` | `point_double`, `filled/ed448goldilocks/decaf.c:391` |
-| 700 | `point_negate` | `point_negate`, `filled/ed448goldilocks/decaf.c:395` |
-| 709 | `pt_to_pniels` | `pt_to_pniels`, `filled/ed448goldilocks/decaf.c:415` |
-| 719 | `pniels_to_pt` | `pniels_to_pt`, `filled/ed448goldilocks/decaf.c:425` |
-| 730 | `niels_to_pt` | `niels_to_pt`, `filled/ed448goldilocks/decaf.c:439` |
-| 741 | `add_niels_to_pt` | `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
-| 747 | `add_scaled_niels` | the body of `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
-| 772 | `sub_niels_from_pt` | `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
-| 778 | `sub_scaled_niels` | the body of `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
-| 803 | `add_pniels_to_pt` | `add_pniels_to_pt`, `filled/ed448goldilocks/decaf.c:494` |
-| 808 | `sub_pniels_from_pt` | `sub_pniels_from_pt`, `filled/ed448goldilocks/decaf.c:506` |
-| 814 | `prepare_fixed_window` | `prepare_fixed_window`, `filled/ed448goldilocks/decaf.c:518` |
-| 829 | `point_scalarmul` | `point_scalarmul`, `filled/ed448goldilocks/decaf.c:540` |
-| 879 | `point_double_scalarmul` | `point_double_scalarmul`, `filled/ed448goldilocks/decaf.c:601` |
-| 940 | `point_dual_scalarmul` | `point_dual_scalarmul`, `filled/ed448goldilocks/decaf.c:679` |
-| 1001 | `point_debugging_torque` | `point_debugging_torque`, `filled/ed448goldilocks/decaf.c:828` |
-| 1011 | `point_debugging_pscale` | `point_debugging_pscale`, `filled/ed448goldilocks/decaf.c:847` |
-| 1024 | `precompute` | `precompute`, `filled/ed448goldilocks/decaf.c:918` |
-| 1096 | `precomputed_scalarmul` | `precomputed_scalarmul`, `filled/ed448goldilocks/decaf.c:993` |
-| 1142 | `point_cond_sel` | `point_cond_sel`, `filled/ed448goldilocks/decaf.c:1040` |
-| 1148 | `direct_scalarmul` | `direct_scalarmul`, `filled/ed448goldilocks/decaf.c:1050` |
-| 1161 | `point_mul_by_ratio_and_encode_like_eddsa` | `point_mul_by_ratio_and_encode_like_eddsa`, `filled/ed448goldilocks/decaf.c:1067` |
-| 1199 | `point_decode_like_eddsa_and_mul_by_ratio` | `point_decode_like_eddsa_and_mul_by_ratio`, `filled/ed448goldilocks/decaf.c:1160` |
-| 1257 | `point_mul_by_ratio_and_encode_like_x448` | `point_mul_by_ratio_and_encode_like_x448`, `filled/ed448goldilocks/decaf.c:1386` |
-| 1272 | `prepare_wnaf_table` | `prepare_wnaf_table`, `filled/ed448goldilocks/decaf.c:1496` |
-| 1297 | `precompute_wnafs` | `precompute_wnafs`, `filled/ed448goldilocks/decaf.c:1528`, `filled/ed448goldilocks/decaf.c:1533` |
-| 1309 | `base_double_scalarmul_non_secret` | `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552` |
-| 1388 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
-| 1397 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
-| 1417 | `zeroize` | none, Rust only |
-| 1427 | `zeroize` | none, Rust only |
-| 1434 | `zeroize` | none, Rust only |
-| 1442 | `zeroize` | none, Rust only |
-| 1451 | `zeroize` | none, Rust only |
-| 1461 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
-| 1530 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
-| 1552 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
-| 1557 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
+| 87 | `fmt` | none, Rust only |
+| 195 | `skip_if` | the `before_double` argument |
+| 215 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
+| 223 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
+| 243 | `default` | none, Rust only |
+| 249 | `conditional_select` | none, Rust only |
+| 270 | `recode_wnaf` | `recode_wnaf`, `filled/ed448goldilocks/decaf.c:1439` |
+| 334 | `constant_time_insert` | `constant_time_insert`, `src/include/constant_time.h:194` |
+| 341 | `fixed_window` | the code under `Fetch another block of bits`, `filled/ed448goldilocks/decaf.c:565` |
+| 358 | `gf_batch_invert` | `gf_batch_invert`, `filled/ed448goldilocks/decaf.c:866` |
+| 377 | `batch_normalize_niels` | `batch_normalize_niels`, `filled/ed448goldilocks/decaf.c:891` |
+| 398 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 408 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 423 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 439 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 448 | `word_is_zero` | `word_is_zero`, `src/include/arch_ref64/arch_intrinsics.h:11` |
+| 458 | `constant_time_lookup` | `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 511 | `deisogenize` | `deisogenize`, `filled/ed448goldilocks/decaf.c:146`, `filled/ed448goldilocks/decaf.c:156`, `filled/ed448goldilocks/elligator.c:29` |
+| 545 | `point_encode` | `point_encode`, `filled/ed448goldilocks/decaf.c:244` |
+| 552 | `point_decode` | `point_decode`, `filled/ed448goldilocks/decaf.c:250` |
+| 609 | `point_sub` | `point_sub`, `filled/ed448goldilocks/decaf.c:303` |
+| 638 | `point_add` | `point_add`, `filled/ed448goldilocks/decaf.c:335` |
+| 667 | `double_in_place` | `point_double_internal` called with `p == q`, `filled/ed448goldilocks/decaf.c:368` |
+| 692 | `point_double_internal` | `point_double_internal`, `filled/ed448goldilocks/decaf.c:368` |
+| 699 | `point_double` | `point_double`, `filled/ed448goldilocks/decaf.c:391` |
+| 704 | `point_negate` | `point_negate`, `filled/ed448goldilocks/decaf.c:395` |
+| 713 | `pt_to_pniels` | `pt_to_pniels`, `filled/ed448goldilocks/decaf.c:415` |
+| 723 | `pniels_to_pt` | `pniels_to_pt`, `filled/ed448goldilocks/decaf.c:425` |
+| 734 | `niels_to_pt` | `niels_to_pt`, `filled/ed448goldilocks/decaf.c:439` |
+| 745 | `add_niels_to_pt` | `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
+| 751 | `add_scaled_niels` | the body of `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
+| 776 | `sub_niels_from_pt` | `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
+| 782 | `sub_scaled_niels` | the body of `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
+| 807 | `add_pniels_to_pt` | `add_pniels_to_pt`, `filled/ed448goldilocks/decaf.c:494` |
+| 812 | `sub_pniels_from_pt` | `sub_pniels_from_pt`, `filled/ed448goldilocks/decaf.c:506` |
+| 818 | `prepare_fixed_window` | `prepare_fixed_window`, `filled/ed448goldilocks/decaf.c:518` |
+| 833 | `point_scalarmul` | `point_scalarmul`, `filled/ed448goldilocks/decaf.c:540` |
+| 883 | `point_double_scalarmul` | `point_double_scalarmul`, `filled/ed448goldilocks/decaf.c:601` |
+| 944 | `point_dual_scalarmul` | `point_dual_scalarmul`, `filled/ed448goldilocks/decaf.c:679` |
+| 1005 | `point_debugging_torque` | `point_debugging_torque`, `filled/ed448goldilocks/decaf.c:828` |
+| 1015 | `point_debugging_pscale` | `point_debugging_pscale`, `filled/ed448goldilocks/decaf.c:847` |
+| 1028 | `precompute` | `precompute`, `filled/ed448goldilocks/decaf.c:918` |
+| 1100 | `precomputed_scalarmul` | `precomputed_scalarmul`, `filled/ed448goldilocks/decaf.c:993` |
+| 1146 | `point_cond_sel` | `point_cond_sel`, `filled/ed448goldilocks/decaf.c:1040` |
+| 1152 | `direct_scalarmul` | `direct_scalarmul`, `filled/ed448goldilocks/decaf.c:1050` |
+| 1165 | `point_mul_by_ratio_and_encode_like_eddsa` | `point_mul_by_ratio_and_encode_like_eddsa`, `filled/ed448goldilocks/decaf.c:1067` |
+| 1203 | `point_decode_like_eddsa_and_mul_by_ratio` | `point_decode_like_eddsa_and_mul_by_ratio`, `filled/ed448goldilocks/decaf.c:1160` |
+| 1261 | `point_mul_by_ratio_and_encode_like_x448` | `point_mul_by_ratio_and_encode_like_x448`, `filled/ed448goldilocks/decaf.c:1386` |
+| 1276 | `prepare_wnaf_table` | `prepare_wnaf_table`, `filled/ed448goldilocks/decaf.c:1496` |
+| 1301 | `precompute_wnafs` | `precompute_wnafs`, `filled/ed448goldilocks/decaf.c:1528`, `filled/ed448goldilocks/decaf.c:1533` |
+| 1313 | `base_double_scalarmul_non_secret` | `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552` |
+| 1396 | `base_double_scalarmul_eq_non_secret` | none. It replaces `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552`, and `point_eq` in the verification, with the scalars of `src/scalar/lattice.rs` |
+| 1508 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
+| 1517 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
+| 1537 | `zeroize` | none, Rust only |
+| 1547 | `zeroize` | none, Rust only |
+| 1554 | `zeroize` | none, Rust only |
+| 1562 | `zeroize` | none, Rust only |
+| 1571 | `zeroize` | none, Rust only |
+| 1581 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
+| 1650 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
+| 1672 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
+| 1677 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
 
 ### `src/elligator.rs`
 
@@ -265,8 +266,8 @@ Ed448 signatures of RFC 8032.  The functions follow `per_curve/eddsa.tmpl.c` of 
 | 411 | `decaf_ed448_keypair_sign_prehash` | `decaf_ed448_keypair_sign_prehash`, `filled/ed448goldilocks/eddsa.c:315` |
 | 426 | `decaf_ed448_verify` | `decaf_ed448_verify`, `filled/ed448goldilocks/eddsa.c:335` |
 | 447 | `verify_decoded` | none, Rust only |
-| 501 | `decaf_ed448_verify_prehash` | `decaf_ed448_verify_prehash`, `filled/ed448goldilocks/eddsa.c:400` |
-| 517 | `verify_prehash_decoded` | none, Rust only |
+| 505 | `decaf_ed448_verify_prehash` | `decaf_ed448_verify_prehash`, `filled/ed448goldilocks/eddsa.c:400` |
+| 521 | `verify_prehash_decoded` | none, Rust only |
 
 ### `src/point/tables.rs`
 
@@ -285,6 +286,7 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/field/gcd.rs` | 227 | Inversion in the field by a constant-time extended binary GCD.  The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low words. This module runs the 29 outer iterations of the proof. |
 | `src/lib.rs` | 58 |  |
 | `src/repr.rs` | 35 | The byte representation the `ff` and `group` traits ask for. |
+| `src/scalar/lattice.rs` | 163 | Scalars as fractions of two integers of half the length, by lattice basis reduction in dimension two. The time of every function here depends on its inputs.  The algorithm is Algorithm 4 of Pornin, "Optimized lattice basis reduction in dimension 2, and fast Schnorr and EdDSA signature verification" (2020), with words dropped as in its section 3. The steps on words follow crrl (`src/backend/w64/lagrange.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs until the inner product stops shrinking. This module leaves at line 9 of the algorithm. |
 | `src/scalars/ff.rs` | 112 | The traits of the `ff` crate for the scalars, the integers modulo the prime `l`. |
 | `src/scalars.rs` | 325 | The scalars of Decaf448 and of Ed448, integers modulo the order of the prime-order subgroup. |
 | `src/sign/pkcs8.rs` | 107 | The PKCS#8 and SPKI encodings of Ed448 keys, as in RFC 8410. |

@@ -76,6 +76,7 @@ the scalars act as a field on a group of prime order only.
 - 2026-12-16: a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure and names.
 - 2026-12-16: an Ed448 verifying key keeps its decoded point, as the keys of [ed25519-dalek] do.
 - 2026-12-16: the field inversion on 64-bit targets is a constant-time binary GCD, where libdecaf raises to a power.
+- 2026-12-16: Ed448 verification checks its equation with scalars of half the length, where libdecaf multiplies by two full scalars.
 
 ## Research
 

@@ -40,6 +40,9 @@ RAW = "`gf_add_RAW` and `gf_sub_RAW` in `src/p448/{arch}/f_impl.h`"
 NOTES = {
     "invert_fermat": "`gf_invert`, {@gf_invert}. `invert` itself is a binary GCD on 64-bit targets, "
                      "see `src/field/gcd.rs`",
+    "base_double_scalarmul_eq_non_secret": "none. It replaces `base_double_scalarmul_non_secret`, "
+                                           "{@base_double_scalarmul_non_secret}, and `point_eq` in the "
+                                           "verification, with the scalars of `src/scalar/lattice.rs`",
     "add_nr": "`gf_add_nr`, a macro for `gf_add_RAW`, {@src/include/field.h@define gf_add_nr}",
     "add_raw": RAW,
     "sub_raw": RAW,

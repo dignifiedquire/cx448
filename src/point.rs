@@ -23,7 +23,7 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::{
     field::{FieldElement, InverseSquareRoot, SER_BYTES},
-    scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word},
+    scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word, lattice},
 };
 
 /// The bits of a scalar limb.
@@ -47,6 +47,10 @@ const DECAF_WNAF_FIXED_TABLE_BITS: usize = 5;
 
 /// The table bits of the other point in the variable-time double multiplication.
 const DECAF_WNAF_VAR_TABLE_BITS: usize = 3;
+
+/// The bit the scalar of the generator is split at in the verification with half-size
+/// scalars, as in crrl's `verify_helper_vartime`.
+const WNAF_SPLIT_BITS: i32 = 225;
 
 /// The cofactor of the curve, RFC 7748, section 4.2.
 const COFACTOR: u8 = 4;
@@ -1382,6 +1386,122 @@ impl Point {
 
         decaf_bzero!(control_var, control_pre, precmp_var);
         combo
+    }
+
+    /// Returns whether `scalar1 * BASE + scalar2 * base2` and `base3` are the same element of
+    /// the Decaf448 group. The time depends on all inputs.
+    ///
+    /// libdecaf has no such function. It follows Antipa and others (2005), section 4, and
+    /// `verify_helper_vartime` of crrl (Copyright (c) 2022 Thomas Pornin, MIT License).
+    pub fn base_double_scalarmul_eq_non_secret(
+        scalar1: &Scalar,
+        base2: &Self,
+        scalar2: &Scalar,
+        base3: &Self,
+    ) -> bool {
+        const TABLE_BITS_VAR: usize = DECAF_WNAF_VAR_TABLE_BITS;
+        const TABLE_BITS_PRE: usize = DECAF_WNAF_FIXED_TABLE_BITS;
+        const NVAR: usize = SCALAR_BITS / (TABLE_BITS_VAR + 1) + 3;
+        const NPRE: usize = SCALAR_BITS / (TABLE_BITS_PRE + 1) + 3;
+
+        // `scalar2 = c0 / c1`, so `c1` times the difference of the two sides is `combo` below.
+        // `c1` is not zero and the group has prime order, so only a difference of zero gives zero.
+        let (c0, c1) = lattice::split_non_secret(scalar2);
+        let mut scalar_pre = scalar1.mul(&c1.abs);
+        let (mut point2, mut point3) = (*base2, *base3);
+        if c0.is_negative {
+            point2 = point2.point_negate();
+        }
+        if c1.is_negative {
+            scalar_pre = Scalar::ZERO.sub(&scalar_pre);
+        } else {
+            point3 = point3.point_negate();
+        }
+
+        let (mut control_pre, _) = recode_wnaf::<TABLE_BITS_PRE, NPRE>(&scalar_pre);
+        let (mut control2, _) = recode_wnaf::<TABLE_BITS_VAR, NVAR>(&c0.abs);
+        let (mut control3, _) = recode_wnaf::<TABLE_BITS_VAR, NVAR>(&c1.abs);
+
+        let mut precmp2 =
+            Self::prepare_wnaf_table::<TABLE_BITS_VAR, { 1 << TABLE_BITS_VAR }>(&point2);
+        let mut precmp3 =
+            Self::prepare_wnaf_table::<TABLE_BITS_VAR, { 1 << TABLE_BITS_VAR }>(&point3);
+        let wnaf_base = &tables::PRECOMPUTED_WNAF;
+        let wnaf_split = &tables::PRECOMPUTED_WNAF_225;
+
+        // The digits of the generator from bit 225 on come first, and multiply
+        // `2^225 * BASE`. The end marker stops the search.
+        let (mut cont2, mut cont3, mut conth, mut contl) = (0, 0, 0, 0);
+        while control_pre[contl].power >= WNAF_SPLIT_BITS {
+            contl += 1;
+        }
+
+        let top = control2[0]
+            .power
+            .max(control3[0].power)
+            .max(control_pre[0].power - WNAF_SPLIT_BITS)
+            .max(control_pre[contl].power);
+        let mut combo = Self::IDENTITY;
+        let mut i = top;
+        while i >= 0 {
+            let c2 = i == control2[cont2].power;
+            let c3 = i == control3[cont3].power;
+            let ch = i + WNAF_SPLIT_BITS == control_pre[conth].power;
+            let cl = i == control_pre[contl].power;
+            combo.double_in_place(ExtendedT::skip_if(i != 0 && !(c2 || c3 || ch || cl)));
+
+            if c2 {
+                let addend = control2[cont2].addend;
+                let t = ExtendedT::skip_if(i != 0 && !(c3 || ch || cl));
+                if addend > 0 {
+                    combo.add_pniels_to_pt(&precmp2[(addend >> 1) as usize], t);
+                } else {
+                    combo.sub_pniels_from_pt(&precmp2[(-addend >> 1) as usize], t);
+                }
+                cont2 += 1;
+            }
+
+            if c3 {
+                let addend = control3[cont3].addend;
+                let t = ExtendedT::skip_if(i != 0 && !(ch || cl));
+                if addend > 0 {
+                    combo.add_pniels_to_pt(&precmp3[(addend >> 1) as usize], t);
+                } else {
+                    combo.sub_pniels_from_pt(&precmp3[(-addend >> 1) as usize], t);
+                }
+                cont3 += 1;
+            }
+
+            if ch {
+                let addend = control_pre[conth].addend;
+                let t = ExtendedT::skip_if(i != 0 && !cl);
+                if addend > 0 {
+                    combo.add_niels_to_pt(&wnaf_split[(addend >> 1) as usize], t);
+                } else {
+                    combo.sub_niels_from_pt(&wnaf_split[(-addend >> 1) as usize], t);
+                }
+                conth += 1;
+            }
+
+            if cl {
+                let addend = control_pre[contl].addend;
+                let t = ExtendedT::skip_if(i != 0);
+                if addend > 0 {
+                    combo.add_niels_to_pt(&wnaf_base[(addend >> 1) as usize], t);
+                } else {
+                    combo.sub_niels_from_pt(&wnaf_base[(-addend >> 1) as usize], t);
+                }
+                contl += 1;
+            }
+            i -= 1;
+        }
+
+        debug_assert!(control2[cont2].power < 0 && control3[cont3].power < 0);
+        debug_assert!(control_pre[conth].power < WNAF_SPLIT_BITS && control_pre[contl].power < 0);
+        debug_assert!(bool::from(combo.point_valid()));
+
+        decaf_bzero!(control_pre, control2, control3, precmp2, precmp3);
+        bool::from(combo.point_eq(&Self::IDENTITY))
     }
 
     /// Returns whether `self` and `q` are the same element of the Decaf448 group.

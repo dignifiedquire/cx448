@@ -261,6 +261,51 @@ row(
     and "comb_config(5,5,18)" in ED448_DATA
     and all(f"#define COMBS_{k} {v}" in OSSL_POINT_H for k, v in zip("NTS", (5, 5, 18))),
 )
+POR20B = "Pornin 2020 [Por20b]"
+LATTICE_PAPER = squash(
+    __import__("subprocess").run(
+        ["pdftotext", "-layout", str(PAPERS / "pornin-2020-lattice-reduction-verification.pdf"), "-"],
+        capture_output=True,
+        check=True,
+        text=True,
+    ).stdout
+)
+CRRL = ROOT / "research" / "refs" / "crrl" / "src"
+CRRL_LAGRANGE = read(CRRL / "backend" / "w64" / "lagrange.rs")
+CRRL_ED448 = read(CRRL / "ed448.rs")
+row(
+    "TARGET_BITS",
+    "scalar/lattice.rs",
+    "a squared norm of t = len(l) + 1 = 447 bits ends the reduction",
+    f"{POR20B}, Algorithm 4, lines 2 and 9",
+    squash(declaration("scalar/lattice.rs", "TARGET_BITS")) == "SCALAR_BITSasu32+1"
+    and L.bit_length() + 1 == 447
+    and squash("t ← len(n) + 1") in LATTICE_PAPER
+    and squash("if len(Nv ) ≤ t then") in LATTICE_PAPER,
+)
+row(
+    "COORDINATE_WORDS",
+    "scalar/lattice.rs",
+    "4 words hold the r = floor((len(l) + 4) / 2) = 225 bits of a coordinate",
+    f"{POR20B}, Algorithm 4, line 2, and footnote 2, which allows a larger r; crrl "
+    "`backend/w64/lagrange.rs`, `lagrange448_vartime`, keeps 256 bits as well",
+    number("scalar/lattice.rs", "COORDINATE_WORDS") == 4
+    and (L.bit_length() + 4) // 2 == 225 <= 4 * 64
+    and squash("r ← b(len(n) + 4)/2c") in LATTICE_PAPER
+    and "define_lagrange!(lagrange448_vartime, ZInt256, ZInt448, ZInt640, ZInt896);" in CRRL_LAGRANGE,
+)
+row(
+    "SCALAR_WORDS, NORM_WORDS",
+    "scalar/lattice.rs",
+    "7 words of 64 bits hold l, and 14 hold l^2 and one bit for the sign of the inner product",
+    f"{POR20B}, section 2.5: the norms need no more bits than l^2, and the inner product one more",
+    number("scalar/lattice.rs", "SCALAR_WORDS") == 7
+    and squash(declaration("scalar/lattice.rs", "NORM_WORDS")) == "2*SCALAR_WORDS"
+    and L.bit_length() <= 7 * 64
+    and (L * L).bit_length() + 1 <= 14 * 64
+    and squash("Since |p| ≤ Nu , only one more bit than for the representation of Nu is sufficient")
+    in LATTICE_PAPER,
+)
 row(
     "DECAF_WINDOW_BITS",
     "point.rs",
@@ -278,6 +323,17 @@ row(
     and "wnaf_config(5,3)" in ED448_DATA
     and "#define C448_WNAF_FIXED_TABLE_BITS 5" in OSSL_CURVE
     and "#define C448_WNAF_VAR_TABLE_BITS 3" in OSSL_CURVE,
+)
+row(
+    "WNAF_SPLIT_BITS",
+    "point.rs",
+    "the scalar of the generator is split at bit 225, and the upper part multiplies 2^225 times the generator",
+    "crrl `ed448.rs`, `verify_helper_vartime` and `PRECOMP_B225`; Antipa and others 2005 [ABGLSV05], "
+    "section 4, equation (5), splits at half the length of the order",
+    number("point.rs", "WNAF_SPLIT_BITS") == 225
+    and "We can split s*c1 = s0 + s1*2^225" in CRRL_ED448
+    and "PRECOMP_B225" in CRRL_ED448
+    and "SPLIT = 225\n" in read(ROOT / "research" / "gen-tables.py"),
 )
 ADJUSTMENT = (2 ** (5 * 5 * 18) - 1) % L
 row(
@@ -325,18 +381,52 @@ row(
     and (bx * by - bz * bt) % P == 0
     and libdecaf_data("rist_base").strip('"') in squash(RFC9496),
 )
+TABLES_RS = [
+    sum(limb << (56 * i) for i, limb in enumerate(integers(body)))
+    for body in re.findall(r"FieldElement::literal\(\[(.*?)\]\)", rust("point/tables.rs"), re.S)
+]
 row(
     "PRECOMPUTED_BASE, PRECOMPUTED_WNAF",
     "point/tables.rs",
     "80 comb entries and 32 odd multiples of the generator",
     "libdecaf `ed448goldilocks/decaf_tables.c`, through `research/gen-tables.py`; the tests recompute both",
     len(TABLE) == 4 + 3 * 80 + 3 * 32
-    and len(re.findall(r"Niels \{", rust("point/tables.rs"))) == 80 + 32
-    and [
-        sum(limb << (56 * i) for i, limb in enumerate(integers(body)))
-        for body in re.findall(r"FieldElement::literal\(\[(.*?)\]\)", rust("point/tables.rs"), re.S)
-    ]
-    == TABLE[4:],
+    and len(re.findall(r"Niels \{", rust("point/tables.rs"))) == 80 + 32 + 32
+    and TABLES_RS[: 3 * (80 + 32)] == TABLE[4:],
+)
+
+
+def twisted_add(p, q):
+    (x1, y1), (x2, y2) = p, q
+    t = (D - 1) * x1 * x2 * y1 * y2 % P
+    return ((x1 * y2 + y1 * x2) * pow(1 + t, -1, P) % P, (y1 * y2 + x1 * x2) * pow(1 - t, -1, P) % P)
+
+
+def twisted_mul(n, p):
+    out = (0, 1)
+    for bit in bin(n)[2:]:
+        out = twisted_add(out, out)
+        if bit == "1":
+            out = twisted_add(out, p)
+    return out
+
+
+WNAF_225 = TABLES_RS[3 * (80 + 32) :]
+
+
+def halved_niels(point):
+    x, y = point
+    return [(y - x) * pow(2, -1, P) % P, (y + x) * pow(2, -1, P) % P, (D - 1) * x * y % P]
+
+
+row(
+    "PRECOMPUTED_WNAF_225",
+    "point/tables.rs",
+    "32 odd multiples of 2^225 times the generator",
+    "computed by `research/gen-tables.py` from the generator of libdecaf, as crrl computes its "
+    "`PRECOMP_B225`; recomputed here by double and add, and by the tests with 225 doublings",
+    halved_niels((bx, by)) == TABLE[4 + 3 * 80 :][:3]
+    and WNAF_225 == [c for i in range(32) for c in halved_niels(twisted_mul((2 * i + 1) << 225, (bx, by)))],
 )
 
 # X448.
@@ -528,6 +618,46 @@ row(
 )
 
 ASSUMPTIONS = [
+    (
+        "The reduction ends for every scalar k below l, with c0 = c1 * k modulo l and c0^2 + c1^2 below 2^447.",
+        "scalar/lattice.rs, `split_non_secret`",
+        f"{POR20B}. Section 2.4 proves that Algorithm 3 ends with a shortest vector of the lattice, and "
+        "section 2.2 bounds its squared norm by (2 / sqrt(3)) * l, which has at most 447 bits. Algorithm 4 "
+        "takes the same steps and leaves at the first squared norm of 447 bits. The paper does not spell "
+        "out this last step. The tests compare with Algorithm 4 on big integers.",
+        4 * L * L < 3 * 2 ** (2 * 447)
+        and squash("returns a size-reduced basis whose smaller vector is a shortest non-zero vector") in LATTICE_PAPER
+        and squash("N (d) ≤ γ2 vol(L) ≈ 1.16n") in LATTICE_PAPER,
+    ),
+    (
+        "A word of the norms and of the inner product is dropped once the larger norm leaves it and one "
+        "more bit free.",
+        "scalar/lattice.rs, `split_non_secret`",
+        f"{POR20B}, section 3, on the representation of integers: the inner product is at most the larger "
+        "norm in size and needs one bit for its sign. Section 2.4 proves that no step makes them grow.",
+        squash("we know that |p| ≤ Nu , but we need an extra sign bit") in LATTICE_PAPER
+        and squash("N (u), N (v) and |hu, vi| can never be greater than the initial squared norm N (u)")
+        in LATTICE_PAPER,
+    ),
+    (
+        "The step subtracts for an inner product of zero, where line 12 of Algorithm 4 adds.",
+        "scalar/lattice.rs, `split_non_secret`",
+        "crrl `backend/w64/lagrange.rs` tests the sign bit alone. The two differ only for an inner "
+        f"product of zero, which {POR20B}, section 2.4, shows to end Algorithm 3. The tests compare with "
+        "the rule of the paper.",
+        "if first || !sp.is_negative() {" in CRRL_LAGRANGE
+        and squash("if hu, vi = 0, then the exit test matches and the algorithm exits") in LATTICE_PAPER,
+    ),
+    (
+        "The check with half-size scalars accepts what the comparison of libdecaf accepts.",
+        "point.rs, `base_double_scalarmul_eq_non_secret`",
+        "Antipa and others 2005 [ABGLSV05], section 4: the equation may be multiplied by any v that is "
+        "invertible modulo the order. crrl `ed448.rs`, `verify_helper_vartime`: c1 is not zero and below "
+        "l, so it is invertible. RFC 9496, section 5: decaf448 has prime order l, so its elements have "
+        "no part of low order. The tests compare the two on points with such a part.",
+        "c1 != 0 and |c1| < L, hence c1 is invertible modulo L" in CRRL_ED448
+        and "Since decaf448 is a prime-order group" in RFC9496,
+    ),
     (
         "29 outer iterations of 31 steps end the binary GCD for every input below p.",
         "field/gcd.rs, `invert`",

@@ -483,10 +483,14 @@ pub fn verify_decoded(
         c <<= 1;
     }
 
-    // pk_point = -c(x(P)) + (cx + k)G = kG
-    let pk_point =
-        Point::base_double_scalarmul_non_secret(&response_scalar, pk_point, &challenge_scalar);
-    if bool::from(pk_point.point_eq(&r_point)) {
+    // -c(x(P)) + (cx + k)G = kG
+    let is_valid = Point::base_double_scalarmul_eq_non_secret(
+        &response_scalar,
+        pk_point,
+        &challenge_scalar,
+        &r_point,
+    );
+    if is_valid {
         Ok(())
     } else {
         Err(SigningError::Verify)

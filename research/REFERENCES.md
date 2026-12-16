@@ -263,12 +263,17 @@ What the reference libraries do, from the source:
 - Verified: title page text matched, 13 pages. Sections 1 and 4 were scanned.
 - Notes: Section 4 rewrites the verification equation so that the scalar on the variable point is replaced by a fraction u/v mod n with u and v of about half the bit length, found with the extended Euclidean algorithm. The equation then has four half-size scalar multiplications that share one doubling chain. The abstract claims a speed-up of about 40% for ECDSA. For Ed448 this halves the 446 doublings of verification at the price of one extra half-length scalar on R and a second precomputed base table for 2^223 B.
 - Implemented in: see [Por20b].
+- Used in cx448: `Point::base_double_scalarmul_eq_non_secret` in `src/point.rs` checks an Ed448 signature by equation (5) of section 4, with the generator split at bit 225 as crrl does. Section 3 and section 4 up to 4.1 were read for this. The paper finds u and v with the extended Euclidean algorithm and gives no bound for them, so cx448 takes them from [Por20b].
 
 ### [Por20b] Pornin, "Optimized lattice basis reduction in dimension 2, and fast Schnorr and EdDSA signature verification" (2020)
 
 - Venue: IACR ePrint 2020/454 (number confirmed).
-- Status: NOT DOWNLOADED, ePrint only. Manual URL: https://eprint.iacr.org/2020/454.pdf
-- Notes: abstract only. A simplified Lagrange reduction that makes the trick of [ABGLSV05] cheap enough for fast curves. The abstract reports 30% to 33% faster verification on Curve9767. No Ed448 figure is given in the abstract. Whether `crrl/src/ed448.rs` uses it was not established: a search of that file for the method name found nothing.
+- Source URL: https://eprint.iacr.org/2020/454.pdf (fetched by hand, ePrint forbids automated download)
+- Local file: `papers/pornin-2020-lattice-reduction-verification.pdf`, SHA-256 `06dc376b77c14ebfd25aec735942c52d663ffb294f71138167e87a424a422c1d`
+- Verified: title page text matched, 16 pages. All of it was read.
+- Notes: A variant of Lagrange's reduction whose quotient is a power of two, so that a step is two shifts, additions and subtractions. Section 2.4 proves that Algorithm 3 ends, with a shortest vector, in at most 1 + 2 * ceil(log2 of the first inner product) steps. Algorithm 4 specializes it to the basis (n, 0), (k, 1): it leaves at the first vector whose squared norm has len(n) + 1 bits, and keeps the coordinates in floor((len(n) + 4) / 2) bits. The paper does not prove separately that Algorithm 4 ends. It follows from the proof for Algorithm 3 and the bound (2 / sqrt(3)) * n of section 2.2 on the squared norm of a shortest vector. Section 3 drops limbs as the norms shrink, reports 15,250 cycles for a 252-bit order on Coffee Lake and 30% to 33% faster verification on Curve9767, and warns that with a cofactor the modified equation can accept where the plain one does not, unless the result is multiplied by the cofactor. No Ed448 figure is given.
+- Implemented in: `crrl/src/backend/w64/lagrange.rs`, which does not name the paper. It has the steps of Algorithm 4. For Ed448 it is called with a target of 223 bits for the squared norm, which is out of reach, so it runs until the inner product stops shrinking and returns a shortest vector (`backend/w64/gfgen.rs:1296-1300`). Its comment bounds the result by sqrt((2 / sqrt(3)) * l), about 1.075 * 2^223.
+- Used in cx448: `src/scalar/lattice.rs` is Algorithm 4 with the exit of the paper, so its result is bounded by c0^2 + c1^2 < 2^447, and with the dropping of limbs of section 3. The steps on words follow crrl.
 
 ### [Por22] Pornin, "Point-halving and subgroup membership in twisted Edwards curves" (2022)
 

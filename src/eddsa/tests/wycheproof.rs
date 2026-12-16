@@ -7,7 +7,10 @@ use alloc::vec::Vec;
 use serde::Deserialize;
 use std::fs::File;
 
-use super::super::{Mode, Signature, decaf_ed448_verify};
+use super::{
+    super::{Mode, Signature, decaf_ed448_verify},
+    verify_with_full_size_scalars,
+};
 use crate::point::EddsaPoint;
 
 #[derive(Deserialize)]
@@ -68,14 +71,16 @@ fn verify_agrees_with_wycheproof() {
         for test in &group.tests {
             count += 1;
             let is_valid = <[u8; 114]>::try_from(test.sig.as_slice()).is_ok_and(|signature| {
-                decaf_ed448_verify(
+                let result = decaf_ed448_verify(
                     &Signature::from_bytes(&signature),
                     &EddsaPoint(public_key),
                     &test.msg,
                     Mode::Ed448,
                     b"",
-                )
-                .is_ok()
+                );
+                let full_size = verify_with_full_size_scalars(&signature, &public_key, &test.msg, Mode::Ed448, b"");
+                assert_eq!(result, full_size, "tcId {}", test.id);
+                result.is_ok()
             });
             let expected = test.result == ExpectedResult::Valid;
             assert_eq!(is_valid, expected, "tcId {}", test.id);

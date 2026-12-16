@@ -31,12 +31,17 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 | `COFACTOR` | `src/point.rs` | cofactor 4 | RFC 7748, section 4.2; RFC 8032, section 5.2, table 2, row c |
 | `COFACTOR` | `src/eddsa.rs` | cofactor 4 | RFC 7748, section 4.2; RFC 8032, section 5.2, table 2, row c |
 | `COMBS_N, COMBS_T, COMBS_S` | `src/point.rs` | 5 combs of 5 teeth, 18 apart | libdecaf `generator/curve_data.py`, `combs`; OpenSSL `point_448.h`; Hamburg 2015 [Ham15], section 5 |
+| `TARGET_BITS` | `src/scalar/lattice.rs` | a squared norm of t = len(l) + 1 = 447 bits ends the reduction | Pornin 2020 [Por20b], Algorithm 4, lines 2 and 9 |
+| `COORDINATE_WORDS` | `src/scalar/lattice.rs` | 4 words hold the r = floor((len(l) + 4) / 2) = 225 bits of a coordinate | Pornin 2020 [Por20b], Algorithm 4, line 2, and footnote 2, which allows a larger r; crrl `backend/w64/lagrange.rs`, `lagrange448_vartime`, keeps 256 bits as well |
+| `SCALAR_WORDS, NORM_WORDS` | `src/scalar/lattice.rs` | 7 words of 64 bits hold l, and 14 hold l^2 and one bit for the sign of the inner product | Pornin 2020 [Por20b], section 2.5: the norms need no more bits than l^2, and the inner product one more |
 | `DECAF_WINDOW_BITS` | `src/point.rs` | window of 5 bits in the variable-base multiplication | libdecaf `generator/curve_data.py`, `window_bits` |
 | `DECAF_WNAF_FIXED_TABLE_BITS, DECAF_WNAF_VAR_TABLE_BITS` | `src/point.rs` | wNAF tables of 5 and 3 bits | libdecaf `generator/curve_data.py`, `wnaf`; OpenSSL `curve448.c` |
+| `WNAF_SPLIT_BITS` | `src/point.rs` | the scalar of the generator is split at bit 225, and the upper part multiplies 2^225 times the generator | crrl `ed448.rs`, `verify_helper_vartime` and `PRECOMP_B225`; Antipa and others 2005 [ABGLSV05], section 4, equation (5), splits at half the length of the order |
 | `POINT_SCALARMUL_ADJUSTMENT, PRECOMPUTED_SCALARMUL_ADJUSTMENT` | `src/point.rs` | 2^450 - 1 mod l for both, since 446 - 1 + 5 - (445 mod 5) = 5 * 5 * 18 = 450 | libdecaf `per_curve/decaf.tmpl.c`, lines 49 to 53; OpenSSL `curve448.c`, `precomputed_scalarmul_adjustment` |
 | `RISTRETTO_FACTOR` | `src/point.rs` | the square root of -d below p / 2 | libdecaf `per_curve/decaf.tmpl.c`, line 59, with `msqrt` of `generator/curve_data.py` |
 | `Point::BASE` | `src/point.rs` | the generator on the twisted curve, in extended coordinates | libdecaf `ed448goldilocks/decaf_tables.c`, `point_base`; its Decaf448 encoding is the generator of RFC 9496, section 5.1 (tests/decaf448.rs) |
 | `PRECOMPUTED_BASE, PRECOMPUTED_WNAF` | `src/point/tables.rs` | 80 comb entries and 32 odd multiples of the generator | libdecaf `ed448goldilocks/decaf_tables.c`, through `research/gen-tables.py`; the tests recompute both |
+| `PRECOMPUTED_WNAF_225` | `src/point/tables.rs` | 32 odd multiples of 2^225 times the generator | computed by `research/gen-tables.py` from the generator of libdecaf, as crrl computes its `PRECOMP_B225`; recomputed here by double and add, and by the tests with 225 doublings |
 | `DECAF_X448_BASE_POINT` | `src/point.rs` | u = 5 | RFC 7748, section 4.2, U(P); libdecaf `generator/curve_data.py`, `mont_base` |
 | `X_PUBLIC_BYTES, X_PRIVATE_BYTES, X_PRIVATE_BITS` | `src/point.rs` | 56 bytes and 448 bits | RFC 7748, section 5 |
 | `DECAF_X448_ENCODE_RATIO` | `src/point.rs` | the X448 encoding of a point is that of twice its image | libdecaf `generator/curve_data.py`, `x_encode_ratio`; OpenSSL `point_448.h` |
@@ -61,6 +66,10 @@ text of its source. Do not edit by hand. Keys in brackets refer to `REFERENCES.m
 
 | Assumption | Where | Source |
 |---|---|---|
+| The reduction ends for every scalar k below l, with c0 = c1 * k modulo l and c0^2 + c1^2 below 2^447. | `src/scalar/lattice.rs, `split_non_secret`` | Pornin 2020 [Por20b]. Section 2.4 proves that Algorithm 3 ends with a shortest vector of the lattice, and section 2.2 bounds its squared norm by (2 / sqrt(3)) * l, which has at most 447 bits. Algorithm 4 takes the same steps and leaves at the first squared norm of 447 bits. The paper does not spell out this last step. The tests compare with Algorithm 4 on big integers. |
+| A word of the norms and of the inner product is dropped once the larger norm leaves it and one more bit free. | `src/scalar/lattice.rs, `split_non_secret`` | Pornin 2020 [Por20b], section 3, on the representation of integers: the inner product is at most the larger norm in size and needs one bit for its sign. Section 2.4 proves that no step makes them grow. |
+| The step subtracts for an inner product of zero, where line 12 of Algorithm 4 adds. | `src/scalar/lattice.rs, `split_non_secret`` | crrl `backend/w64/lagrange.rs` tests the sign bit alone. The two differ only for an inner product of zero, which Pornin 2020 [Por20b], section 2.4, shows to end Algorithm 3. The tests compare with the rule of the paper. |
+| The check with half-size scalars accepts what the comparison of libdecaf accepts. | `src/point.rs, `base_double_scalarmul_eq_non_secret`` | Antipa and others 2005 [ABGLSV05], section 4: the equation may be multiplied by any v that is invertible modulo the order. crrl `ed448.rs`, `verify_helper_vartime`: c1 is not zero and below l, so it is invertible. RFC 9496, section 5: decaf448 has prime order l, so its elements have no part of low order. The tests compare the two on points with such a part. |
 | 29 outer iterations of 31 steps end the binary GCD for every input below p. | `src/field/gcd.rs, `invert`` | Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26], section 2.2, Corollary 10, and Remark 11: 2 * l(m) - 1 inner steps suffice, proved in Rocq and Why3. l(p) = 448. |
 | The inversion needs no check of the GCD, which Listing 2 of the proof has. | `src/field/gcd.rs, `invert`` | RFC 7748, section 4.2, gives p as a prime, so every value from 1 to p - 1 has GCD 1 with it. A test covers the one other input, zero. |
 | The unified addition of `EdwardsPoint` has no exceptional inputs. | `src/edwards.rs, `add_point`` | Hisil, Wong, Carter, Dawson 2008 [HWCD08], section 3.1: the formulas are complete when d is not a square and a is a square. Hamburg 2015 [Ham15], section 4: d = -39081 is not a square modulo p. Here a = 1. |
@@ -79,6 +88,8 @@ attached. Property tests compare with fiat-crypto and num-bigint, not with fixed
 
 | Test file | Source | Values |
 |---|---|---:|
+| `src/eddsa/tests.rs` | Wycheproof `ed448_test.json` and `x448_test.json` | 2 |
+| `src/eddsa/tests.rs` | noble-curves `src/ed448.ts`, `ED448_TORSION_SUBGROUP` | 2 |
 | `src/eddsa/tests/vectors.rs` | RFC 7748, section 5.2 and 6.2 | 2 |
 | `src/eddsa/tests/vectors.rs` | RFC 8032, sections 7.4 and 7.5 | 42 |
 | `src/eddsa/tests/vectors.rs` | Wycheproof `ed448_test.json` and `x448_test.json` | 1 |

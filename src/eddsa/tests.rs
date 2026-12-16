@@ -1,6 +1,7 @@
 mod vectors;
 mod wycheproof;
 
+use hex_literal::hex;
 use proptest::prelude::*;
 use shake::digest::Update;
 
@@ -10,10 +11,31 @@ use super::{
     decaf_ed448_sign_prehash, decaf_ed448_verify, decaf_ed448_verify_prehash,
     derive_public_key_and_point,
 };
-use crate::point::{
-    EddsaPoint, Point, decaf_ed448_convert_public_key_to_x448, decaf_x448_derive_public_key,
+use crate::{
+    edwards::CompressedEdwardsY,
+    point::{
+        EddsaPoint, Point, Precomputed, decaf_ed448_convert_public_key_to_x448,
+        decaf_x448_derive_public_key,
+    },
 };
 use vectors::{VECTORS, Vector};
+
+const IDENTITY: [u8; 57] = hex!(
+    "01000000000000000000000000000000000000000000000000000000
+     0000000000000000000000000000000000000000000000000000000000"
+);
+const ORDER_2: [u8; 57] = hex!(
+    "feffffffffffffffffffffffffffffffffffffffffffffffffffffff
+     feffffffffffffffffffffffffffffffffffffffffffffffffffffff00"
+);
+const ORDER_4: [u8; 57] = hex!(
+    "00000000000000000000000000000000000000000000000000000000
+     0000000000000000000000000000000000000000000000000000000000"
+);
+const ORDER_4_NEGATED: [u8; 57] = hex!(
+    "00000000000000000000000000000000000000000000000000000000
+     0000000000000000000000000000000000000000000000000000000080"
+);
 
 fn raw_public_key(secret_key: &[u8; 57]) -> [u8; 57] {
     decaf_ed448_derive_public_key(&PrivateKey(*secret_key)).0
@@ -51,6 +73,101 @@ fn raw_verify(
 ) -> Result<(), SigningError> {
     let signature = Signature::from_bytes(signature);
     decaf_ed448_verify(&signature, &EddsaPoint(*public_key), message, mode, context)
+}
+
+pub(super) fn verify_with_full_size_scalars(
+    signature: &[u8; 114],
+    public_key: &[u8; 57],
+    message: &[u8],
+    mode: Mode,
+    context: &[u8],
+) -> Result<(), SigningError> {
+    let signature = Signature::from_bytes(signature);
+    let pk_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*public_key));
+    let Some(pk_point) = Option::<Point>::from(pk_point) else {
+        return Err(SigningError::InvalidPublicKeyBytes);
+    };
+    let r_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&signature.r);
+    let Some(r_point) = Option::<Point>::from(r_point) else {
+        return Err(SigningError::InvalidSignatureRComponent);
+    };
+
+    let mut hash = super::hash_init_with_dom(mode, context)?;
+    hash.update(&signature.r.0);
+    hash.update(public_key);
+    hash.update(message);
+    let challenge: [u8; 114] = super::hash_final(hash);
+    let challenge_scalar = super::Scalar::ZERO.sub(&super::Scalar::decode_long(&challenge));
+
+    let (response, rest) = signature.s.split_at(super::SCALAR_SER_BYTES);
+    let mut response_bytes = [0; super::SCALAR_SER_BYTES];
+    response_bytes.copy_from_slice(response);
+    let Some(response_scalar) = Option::<super::Scalar>::from(super::Scalar::decode(&response_bytes)) else {
+        return Err(SigningError::InvalidSignatureSComponent);
+    };
+    if rest.iter().any(|byte| *byte != 0x00) {
+        return Err(SigningError::InvalidSignatureSComponent);
+    }
+
+    let sum =
+        Point::base_double_scalarmul_non_secret(&response_scalar, &pk_point, &challenge_scalar);
+    if bool::from(sum.point_eq(&r_point)) {
+        Ok(())
+    } else {
+        Err(SigningError::Verify)
+    }
+}
+
+fn verify_both_ways(
+    signature: &[u8; 114],
+    public_key: &[u8; 57],
+    message: &[u8],
+    mode: Mode,
+    context: &[u8],
+) -> Result<(), SigningError> {
+    let result = raw_verify(signature, public_key, message, mode, context);
+    assert_eq!(
+        result,
+        verify_with_full_size_scalars(signature, public_key, message, mode, context)
+    );
+    result
+}
+
+fn add_low_order(point: &[u8; 57], low_order: &[u8; 57]) -> [u8; 57] {
+    let decode = |bytes: &[u8; 57]| CompressedEdwardsY(*bytes).decompress_unchecked().unwrap().to_edwards();
+    (decode(point) + decode(low_order)).compress().0
+}
+
+fn secret_scalar(secret_key: &[u8; 57]) -> super::Scalar {
+    let mut secret_scalar_ser: [u8; 57] = super::hash_hash(secret_key);
+    super::clamp(&mut secret_scalar_ser);
+    super::Scalar::decode_long(&secret_scalar_ser)
+}
+
+fn nonce_point(nonce: &super::Scalar) -> [u8; 57] {
+    Point::precomputed_scalarmul(&Precomputed::BASE, &nonce.halve().halve())
+        .point_mul_by_ratio_and_encode_like_eddsa()
+        .0
+}
+
+fn sign_with_nonce_point(
+    secret: &super::Scalar,
+    nonce: &super::Scalar,
+    nonce_point: &[u8; 57],
+    public_key: &[u8; 57],
+    message: &[u8],
+) -> [u8; 114] {
+    let mut hash = super::hash_init_with_dom(Mode::Ed448, b"").unwrap();
+    hash.update(nonce_point);
+    hash.update(public_key);
+    hash.update(message);
+    let challenge: [u8; 114] = super::hash_final(hash);
+    let response = super::Scalar::decode_long(&challenge).mul(secret).add(nonce);
+
+    let mut signature = [0; 114];
+    signature[..57].copy_from_slice(nonce_point);
+    signature[57..113].copy_from_slice(&response.encode());
+    signature
 }
 
 fn raw_verify_prehash(
@@ -245,6 +362,123 @@ fn verify_rejects_a_nonce_point_of_the_identity() {
 }
 
 #[test]
+fn verify_agrees_with_the_full_size_scalars_on_rfc_8032() {
+    for v in &VECTORS {
+        let prehash: [u8; 64] = super::hash_hash(v.message);
+        let (message, mode) = if v.prehashed {
+            (&prehash[..], Mode::Ed448ph)
+        } else {
+            (v.message, Mode::Ed448)
+        };
+        assert_eq!(
+            verify_both_ways(&v.signature, &v.public_key, message, mode, v.context),
+            Ok(()),
+            "{}",
+            v.name
+        );
+        assert_eq!(
+            verify_both_ways(&v.signature, &v.public_key, message, mode, b"other"),
+            Err(SigningError::Verify),
+            "{}",
+            v.name
+        );
+    }
+}
+
+#[test]
+fn verify_agrees_with_the_full_size_scalars_on_every_single_bit_change() {
+    let v = &VECTORS[2];
+    for bit in 0..114 * 8 {
+        let mut signature = v.signature;
+        signature[bit / 8] ^= 1 << (bit % 8);
+        assert!(
+            verify_both_ways(&signature, &v.public_key, v.message, Mode::Ed448, v.context).is_err(),
+            "bit {bit}"
+        );
+    }
+}
+
+#[test]
+fn verify_ignores_a_low_order_part_of_the_public_key_as_the_full_size_scalars_do() {
+    let v = &VECTORS[1];
+    let secret_key = PrivateKey(v.secret_key);
+    for low_order in [IDENTITY, ORDER_2, ORDER_4, ORDER_4_NEGATED] {
+        let public_key = add_low_order(&v.public_key, &low_order);
+        let signature = super::decaf_ed448_sign_internal(
+            &secret_key,
+            &EddsaPoint(public_key),
+            v.message,
+            Mode::Ed448,
+            b"",
+        )
+        .unwrap()
+        .to_bytes();
+        assert_eq!(
+            verify_both_ways(&signature, &public_key, v.message, Mode::Ed448, b""),
+            Ok(())
+        );
+        assert_eq!(
+            verify_both_ways(&signature, &public_key, b"other", Mode::Ed448, b""),
+            Err(SigningError::Verify)
+        );
+    }
+}
+
+#[test]
+fn verify_ignores_a_low_order_part_of_the_nonce_point_as_the_full_size_scalars_do() {
+    let v = &VECTORS[1];
+    let (secret, nonce) = (secret_scalar(&v.secret_key), super::Scalar::decode_long(&[0x5a; 114]));
+    for low_order in [IDENTITY, ORDER_2, ORDER_4, ORDER_4_NEGATED] {
+        let nonce_point = add_low_order(&nonce_point(&nonce), &low_order);
+        let signature = sign_with_nonce_point(&secret, &nonce, &nonce_point, &v.public_key, v.message);
+        assert_eq!(
+            verify_both_ways(&signature, &v.public_key, v.message, Mode::Ed448, b""),
+            Ok(())
+        );
+        assert_eq!(
+            verify_both_ways(&signature, &v.public_key, b"other", Mode::Ed448, b""),
+            Err(SigningError::Verify)
+        );
+    }
+}
+
+#[test]
+fn verify_treats_low_order_points_as_the_full_size_scalars_do() {
+    let v = &VECTORS[1];
+    let (secret, nonce) = (secret_scalar(&v.secret_key), super::Scalar::decode_long(&[0x5a; 114]));
+    let decoding = Err(SigningError::InvalidSignatureRComponent);
+    for (low_order, expected) in [
+        (IDENTITY, decoding),
+        (ORDER_2, decoding),
+        (ORDER_4, Ok(())),
+        (ORDER_4_NEGATED, Ok(())),
+    ] {
+        let signature = sign_with_nonce_point(&secret, &super::Scalar::ZERO, &low_order, &v.public_key, v.message);
+        assert_eq!(
+            verify_both_ways(&signature, &v.public_key, v.message, Mode::Ed448, b""),
+            expected
+        );
+    }
+
+    let key_decoding = Err(SigningError::InvalidPublicKeyBytes);
+    for (low_order, expected) in [
+        (IDENTITY, key_decoding),
+        (ORDER_2, key_decoding),
+        (ORDER_4, Ok(())),
+        (ORDER_4_NEGATED, Ok(())),
+    ] {
+        let nonce_point = nonce_point(&nonce);
+        let signature = sign_with_nonce_point(&super::Scalar::ZERO, &nonce, &nonce_point, &low_order, v.message);
+        assert_eq!(
+            verify_both_ways(&signature, &low_order, v.message, Mode::Ed448, b""),
+            expected
+        );
+        let other = sign_with_nonce_point(&super::Scalar::ONE, &nonce, &nonce_point, &low_order, v.message);
+        assert!(verify_both_ways(&other, &low_order, v.message, Mode::Ed448, b"").is_err());
+    }
+}
+
+#[test]
 fn a_context_of_one_byte_is_part_of_the_signature() {
     let v = &VECTORS[0];
     let with_context = raw_sign(&v.secret_key, &v.public_key, v.message, Mode::Ed448, b"a").unwrap();
@@ -328,6 +562,36 @@ proptest! {
         let public_key = raw_public_key(&secret_key);
         let signature = raw_sign(&secret_key, &public_key, &message, Mode::Ed448, &context).unwrap();
         prop_assert_eq!(raw_verify(&signature, &public_key, &message, Mode::Ed448, &context), Ok(()));
+    }
+
+    #[test]
+    fn verify_agrees_with_the_full_size_scalars(
+        secret in any::<[u8; 57]>(),
+        other_secret in any::<[u8; 57]>(),
+        message in prop::collection::vec(any::<u8>(), 1..100),
+        bit in 0usize..114 * 8,
+        message_bit in any::<prop::sample::Index>(),
+    ) {
+        let (public_key, other_key) = (raw_public_key(&secret), raw_public_key(&other_secret));
+        let signature = raw_sign(&secret, &public_key, &message, Mode::Ed448, b"").unwrap();
+        prop_assert_eq!(verify_both_ways(&signature, &public_key, &message, Mode::Ed448, b""), Ok(()));
+
+        let mut changed = signature;
+        changed[bit / 8] ^= 1 << (bit % 8);
+        prop_assert!(verify_both_ways(&changed, &public_key, &message, Mode::Ed448, b"").is_err());
+
+        prop_assert_eq!(
+            verify_both_ways(&signature, &other_key, &message, Mode::Ed448, b""),
+            Err(SigningError::Verify)
+        );
+
+        let mut other_message = message.clone();
+        let index = message_bit.index(message.len() * 8);
+        other_message[index / 8] ^= 1 << (index % 8);
+        prop_assert_eq!(
+            verify_both_ways(&signature, &public_key, &other_message, Mode::Ed448, b""),
+            Err(SigningError::Verify)
+        );
     }
 
     #[test]
