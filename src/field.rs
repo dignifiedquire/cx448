@@ -229,10 +229,6 @@ impl FieldElement {
     }
 
     /// Returns `1 / self` by the chain of libdecaf's `gf_invert`, and zero for zero.
-    #[cfg_attr(
-        not(test),
-        allow(dead_code, reason = "only the backends with limbs of 28 bits invert this way")
-    )]
     pub(crate) fn invert_fermat(&self) -> Self {
         let t1 = self.sqr();
         // +-1/sqrt(x^2) = +-1/x

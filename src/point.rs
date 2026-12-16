@@ -1515,7 +1515,9 @@ pub fn decaf_x448(
     // Finish
     FieldElement::cond_swap(&mut x2, &mut x3, swap);
     FieldElement::cond_swap(&mut z2, &mut z3, swap);
-    z2 = z2.invert();
+    // The binary GCD is faster alone, but with it the ladder above runs 7% slower on an Apple
+    // M4, for a reason not yet found. The chain keeps every machine at its earlier speed.
+    z2 = z2.invert_fermat();
     x1 = x2.mul(&z2);
     let out = XCoordinate(x1.serialize());
     let nz = !x1.eq(&FieldElement::ZERO);

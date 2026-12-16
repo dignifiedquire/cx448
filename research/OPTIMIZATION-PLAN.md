@@ -228,7 +228,8 @@ The goal cannot be claimed with the present harness.
 
 1. **M:** hp-ecc-vec and rfc7748_precomputed in the harness, so that targets and results share
    one measurement. Done for the two servers.
-2. **A1:** inversion. Done in `f2f786e`.
+2. **A1:** inversion. Done in `f2f786e`, except inside the X448 ladder, see the open question
+   below.
 3. **A2:** squaring, after the primitives are measured again on the servers with the corrected
    harness.
 4. **A3:** verification.
@@ -237,6 +238,24 @@ The goal cannot be claimed with the present harness.
 7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
    beside track A, because its outcome decides whether the track is possible.
 8. **B2** only if the gap on AMD survives the steps above.
+
+## Open question from A1
+
+With the binary GCD at the end of the X448 ladder, the ladder loop itself ran 7% slower on the
+M4 (59 µs against 55 µs), with the same instructions in both builds. The shared secret was 5%
+slower on the M4 and only 2% faster on the servers, where the saved inversion is worth 6%. The
+ladder therefore keeps the chain of libdecaf, and every machine keeps its earlier speed there.
+
+Ruled out by measurement on the M4: inlining of the inversion, the alignment of field elements
+(16 and 32 bytes), the size of the function (loop moved to its own function), and the placement
+of functions and loops (all aligned to 64 bytes). The inversion itself takes the same time on
+every input. The cause is not found. A ladder at the old loop speed with the new inversion
+would be about 4% faster than today.
+
+Consequence for the rules: an effect of this size without a change of instructions is larger
+than the 1% to 3% that rule 4 uses. Until it is understood, a difference below 5% on one
+operation is not evidence for or against a change by itself. It needs the reading of the
+machine code to agree with it.
 
 ## What this plan does not promise
 
