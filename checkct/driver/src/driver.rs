@@ -1,6 +1,8 @@
 use core::hint::black_box;
 
 use checkct_macros::checkct;
+#[cfg(target_arch = "x86_64")]
+use cx448::field::avx2::{Avx2, FieldElementX4};
 use cx448::{
     CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
     eddsa::{
@@ -33,6 +35,18 @@ fn public_bytes<const N: usize>() -> [u8; N] {
 
 fn secret_field_element() -> FieldElement {
     FieldElement::deserialize_reduce(&secret_bytes())
+}
+
+/// Returns four secret field elements side by side, or none without AVX2.
+#[cfg(target_arch = "x86_64")]
+fn secret_field_elements() -> Option<FieldElementX4> {
+    let elements = [
+        secret_field_element(),
+        secret_field_element(),
+        secret_field_element(),
+        secret_field_element(),
+    ];
+    Avx2::detect().map(|avx2| FieldElementX4::new(&elements, avx2))
 }
 
 fn secret_scalar() -> Scalar {
@@ -94,6 +108,24 @@ probe!(
 probe!(
     field_cond_neg,
     secret_field_element().cond_neg(secret_field_element().lobit())
+);
+
+#[cfg(target_arch = "x86_64")]
+probe!(
+    field_x4_mul,
+    secret_field_elements()
+        .zip(secret_field_elements())
+        .map(|(a, b)| a.mul(&b))
+);
+#[cfg(target_arch = "x86_64")]
+probe!(field_x4_sqr, secret_field_elements().map(|a| a.sqr()));
+#[cfg(target_arch = "x86_64")]
+probe!(
+    field_x4_cond_swap_pairs,
+    secret_field_elements().map(|mut a| {
+        a.cond_swap_pairs(secret_field_element().lobit());
+        a
+    })
 );
 
 probe!(scalar_add, secret_scalar().add(&secret_scalar()));
