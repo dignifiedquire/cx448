@@ -71,10 +71,10 @@ correctly on all of it, and `EdwardsSubgroupPoint` is a point that is known to l
 subgroup of order `l`. Only that subgroup and Decaf448 implement the `group` traits, because
 the scalars act as a field on a group of prime order only.
 
-## Implementation
+## History
 
-The arithmetic is a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure
-and names:
+The first version of this crate is a port of [libdecaf] by Mike Hamburg, with the same
+algorithms, structure and names:
 
 - The field of integers modulo `2^448 - 2^224 - 1`, from [Ed448-Goldilocks, a new elliptic
   curve][goldilocks], in three backends: eight limbs of 56 bits with and without carrying
@@ -86,11 +86,17 @@ and names:
 - A signed comb for multiples of the generator, a signed fixed window for other points, and
   a variable-time double multiplication for verification.
 - The Decaf448 encoding of [Decaf: eliminating cofactors through point compression][decaf].
+- Ed448 verification that multiplies by the cofactor, as [RFC 8032], section 5.2.7,
+  specifies.
 
-The point types of Ed448-Goldilocks are this crate's own, on the complete addition formulas
-of [Twisted Edwards curves revisited][hwcd].
+Changes since the port, one line each:
 
-Ed448 verification multiplies by the cofactor, as [RFC 8032], section 5.2.7, specifies.
+- The point types of Ed448-Goldilocks are new, on the complete addition formulas of
+  [Twisted Edwards curves revisited][hwcd]. libdecaf has no arithmetic on that curve.
+- The multiplication of the x86-64 field backend takes the order of its products from the
+  reference backend, which compiles to faster code.
+- The variable-time double multiplication gives the right result when its second scalar is
+  zero, where libdecaf returns the identity.
 
 ## Research
 
