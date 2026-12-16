@@ -57,14 +57,14 @@ All features are off by default.
 
 | Feature | Adds |
 |---|---|
-| `rand_core` | Key and scalar generation from a random number generator of [`rand_core`] |
-| `zeroize` | Clearing of secrets on drop, through [`zeroize`] |
-| `signature` | The `Signer`, `Verifier` and prehash traits of [`signature`] for the Ed448 keys |
-| `pkcs8` | Decoding of Ed448 keys from PKCS#8 and SPKI, [RFC 8410], through [`pkcs8`] |
 | `alloc` | Encoding of Ed448 keys to PKCS#8 and SPKI documents |
 | `ff` | The `Field` and `PrimeField` traits of [`ff`] for the scalars |
 | `group` | The `Group` traits of [`group`] for Decaf448 and for the prime-order subgroup of Ed448-Goldilocks |
 | `hazmat` | The internal field, scalar and point functions, named as in libdecaf, without any stability guarantee |
+| `pkcs8` | Decoding of Ed448 keys from PKCS#8 and SPKI, [RFC 8410], through [`pkcs8`] |
+| `rand_core` | Key and scalar generation from a random number generator of [`rand_core`] |
+| `signature` | The `Signer`, `Verifier` and prehash traits of [`signature`] for the Ed448 keys |
+| `zeroize` | Clearing of secrets on drop, through [`zeroize`] |
 
 The group of Ed448-Goldilocks has order `4 * l` for a prime `l`. `EdwardsPoint` computes
 correctly on all of it, and `EdwardsSubgroupPoint` is a point that is known to lie in the
