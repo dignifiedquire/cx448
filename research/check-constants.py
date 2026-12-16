@@ -656,6 +656,15 @@ ASSUMPTIONS = [
         "#define GF_HEADROOM 2" in ARCH_32,
     ),
     (
+        "The sums of four limbs in the second Karatsuba step of the vector multiplication fit 32 bits.",
+        "field/avx2.rs, `mul8`",
+        "Not stated by a source. A limb within `HEADROOM` is below 2 * (2^28 + 2^4), and four of them "
+        "add up to less than 2^31 + 2^7. hp-ecc-vec `src/eltfp448_4w_redradix.c`, `mul_karat_8x8`, "
+        "adds the same limbs and states no bound. The tests compare every limb with `arch_32`, also with "
+        "every limb of both operands at the bound.",
+        4 * 2 * (2**28 + 2**4) == 2**31 + 2**7 < 2**32,
+    ),
+    (
         "A subtraction biased by 2p does not go below zero for a subtrahend with limbs up to 2^29 - 4.",
         "field/avx2.rs, `sub_nr`",
         "Not stated by a source. libdecaf `include/field.h`, `gf_sub_nr`, biases by 2p, whose smallest "

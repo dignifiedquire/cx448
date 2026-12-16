@@ -20,15 +20,19 @@
 //!
 //! # Algorithm
 //!
-//! Each lane runs the operations of `arch_32` on the same values: `vpmuludq` is its `widemul`,
-//! and the additions of limbs wrap at 32 bits as `u32` does. The multiplication is therefore
-//! the one of libdecaf (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography
-//! Research, Inc., MIT License). It takes one Karatsuba step on `2^448 = 2^224 + 1`, with
-//! three products of eight limbs and 192 limb products in all, and carries along two
-//! interleaved chains. Nath and Sarkar give the same method in appendix A, equations (8) to
-//! (14), and name the chains in section 4.
-//! The squaring computes the same columns from 108 limb products, as their equation (9) and
-//! section 6 do.
+//! Each lane holds the values of `arch_32`: `vpmuludq` is its `widemul`, and the additions of
+//! limbs wrap at 32 bits as `u32` does. The multiplication is therefore the one of libdecaf
+//! (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography Research, Inc., MIT
+//! License). It takes one Karatsuba step on `2^448 = 2^224 + 1`, with three products of eight
+//! limbs, and carries along two interleaved chains. Nath and Sarkar give the same method in
+//! appendix A, equations (8) to (14), and name the chains in section 4.
+//!
+//! libdecaf and Nath and Sarkar compute a product of eight limbs from 64 limb products. Here
+//! a second Karatsuba step on four limbs computes it from 48, so that a multiplication takes
+//! 144 `vpmuludq` where theirs takes 192. The columns are the same modulo `2^64`. hp-ecc-vec
+//! has the same two steps (`src/eltfp448_4w_redradix.c`, `mul_karat_8x8`). The squaring
+//! computes its columns from 108 limb products, as equation (9) and section 6 of Nath and
+//! Sarkar do.
 //!
 //! No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files
 //! carry an LGPL-3.0-or-later header.
@@ -54,6 +58,9 @@
 //!   bits in every limb overflow the multiplication. Their appendix A gives the output, "one
 //!   bit extra in the second and ninth limb". Debug assertions check the operands, and the
 //!   tests run the largest ones.
+//! - The second Karatsuba step multiplies sums of four limbs. A sum must fit the 32 bits
+//!   `vpmuludq` reads. Not sourced. Four limbs within the bound above add up to less than
+//!   `2^31 + 2^7`, and the tests compare with `arch_32` at that bound.
 //!
 //! The tests compare every limb of every lane with `arch_32`, and every value with the scalar
 //! backend of the build. One test sets every limb of both operands to the bound. That it
@@ -328,18 +335,51 @@ fn fold(a: &Limbs) -> [Lanes; 8] {
     sum
 }
 
-/// Returns the sum of `x[lo + hi - i] * y[i]` for `i` from `lo` to `hi`, modulo `2^64`.
+/// Returns the seven columns of `x * y`, modulo `2^64`.
 #[target_feature(enable = "avx2")]
 #[inline]
-fn dot(x: &[Lanes; 8], y: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
-    let mut sum = _mm256_setzero_si256();
-    for i in lo..=hi {
-        sum = _mm256_add_epi64(sum, _mm256_mul_epu32(x[lo + hi - i], y[i]));
+fn mul4(x: &[Lanes; 4], y: &[Lanes; 4]) -> [Lanes; 7] {
+    let mut columns = [_mm256_setzero_si256(); 7];
+    for i in 0..4 {
+        for k in 0..4 {
+            let product = _mm256_mul_epu32(x[i], y[k]);
+            columns[i + k] = _mm256_add_epi64(columns[i + k], product);
+        }
     }
-    sum
+    columns
 }
 
-/// Returns `dot(x, x, lo, hi)` with each product of two distinct limbs computed once.
+/// Returns the fifteen columns of `x * y` and a zero, modulo `2^64`, by a Karatsuba step on
+/// four limbs. The limbs must be below `2^31`, so that the sum of two fits 32 bits.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn mul8(x: &[Lanes; 8], y: &[Lanes; 8]) -> [Lanes; 16] {
+    let [x0, x1, x2, x3, x4, x5, x6, x7] = *x;
+    let [y0, y1, y2, y3, y4, y5, y6, y7] = *y;
+    let (x_low, x_high) = ([x0, x1, x2, x3], [x4, x5, x6, x7]);
+    let (y_low, y_high) = ([y0, y1, y2, y3], [y4, y5, y6, y7]);
+    let (mut x_sum, mut y_sum) = (x_low, y_low);
+    for i in 0..4 {
+        x_sum[i] = _mm256_add_epi32(x_low[i], x_high[i]);
+        y_sum[i] = _mm256_add_epi32(y_low[i], y_high[i]);
+    }
+    let low = mul4(&x_low, &y_low);
+    let high = mul4(&x_high, &y_high);
+    let sum = mul4(&x_sum, &y_sum);
+
+    // A middle term may wrap below zero, and the column it enters brings it back.
+    let mut columns = [_mm256_setzero_si256(); 16];
+    for k in 0..7 {
+        let middle = _mm256_sub_epi64(_mm256_sub_epi64(sum[k], low[k]), high[k]);
+        columns[k] = _mm256_add_epi64(columns[k], low[k]);
+        columns[k + 4] = _mm256_add_epi64(columns[k + 4], middle);
+        columns[k + 8] = _mm256_add_epi64(columns[k + 8], high[k]);
+    }
+    columns
+}
+
+/// Returns `x[lo + hi - i] * x[i]` summed for `i` from `lo` to `hi`, modulo `2^64`, with each
+/// product of two distinct limbs computed once.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn dot_sqr(x: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
@@ -362,26 +402,8 @@ fn dot_sqr(x: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
 /// second those whose indices add up to `j + 8`.
 type Column = [[Lanes; 3]; 2];
 
-/// Returns column `J` of `a * b`, from the limbs and their folds. `J` is a constant, so that
+/// Returns column `J` of `a * a`, from the limbs and their fold. `J` is a constant, so that
 /// the loops have constant bounds.
-#[target_feature(enable = "avx2")]
-#[inline]
-fn column<const J: usize>(a: &Limbs, aa: &[Lanes; 8], b: &Limbs, bb: &[Lanes; 8]) -> Column {
-    [
-        [
-            dot(&a[0], &b[0], 0, J),
-            dot(&a[1], &b[1], 0, J),
-            dot(aa, bb, 0, J),
-        ],
-        [
-            dot(&a[0], &b[0], J + 1, 7),
-            dot(&a[1], &b[1], J + 1, 7),
-            dot(aa, bb, J + 1, 7),
-        ],
-    ]
-}
-
-/// Returns column `J` of `a * a`, from the limbs and their fold.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn column_sqr<const J: usize>(a: &Limbs, aa: &[Lanes; 8]) -> Column {
@@ -439,17 +461,17 @@ fn carry_columns(columns: &[Column; 8]) -> Limbs {
 #[target_feature(enable = "avx2")]
 fn mul(a: &Limbs, b: &Limbs) -> Limbs {
     debug_assert!(is_below(a, HEADROOM * REDUCED) && is_below(b, HEADROOM * REDUCED));
-    let (aa, bb) = (fold(a), fold(b));
-    carry_columns(&[
-        column::<0>(a, &aa, b, &bb),
-        column::<1>(a, &aa, b, &bb),
-        column::<2>(a, &aa, b, &bb),
-        column::<3>(a, &aa, b, &bb),
-        column::<4>(a, &aa, b, &bb),
-        column::<5>(a, &aa, b, &bb),
-        column::<6>(a, &aa, b, &bb),
-        column::<7>(a, &aa, b, &bb),
-    ])
+    let low = mul8(&a[0], &b[0]);
+    let high = mul8(&a[1], &b[1]);
+    let sum = mul8(&fold(a), &fold(b));
+    let mut columns = [[[_mm256_setzero_si256(); 3]; 2]; 8];
+    for j in 0..8 {
+        columns[j] = [
+            [low[j], high[j], sum[j]],
+            [low[j + 8], high[j + 8], sum[j + 8]],
+        ];
+    }
+    carry_columns(&columns)
 }
 
 /// Returns `a * a`, for limbs below [`HEADROOM`] times [`REDUCED`].
