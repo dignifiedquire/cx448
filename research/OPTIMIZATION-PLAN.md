@@ -136,6 +136,23 @@ Done on 2026-12-16.
   912 single-bit changes and the low-order points run through both paths and are compared.
 - **Cost:** a second table of 32 multiples of `2^225 * B`, 6 KB.
 
+### A6. Verification, second pass
+
+rind (`kixel-ai/rind` as of 2026-12-16, `rind/src/low/generic/curve448.rs`) verifies in
+45.5 µs on the M4 with a decoded key, in portable code, against our 51.2 µs. Both use scalars
+of half the length. Read on 2026-12-17, its `ed448_verify_vartime` differs from ours in two
+places, neither measured in our code yet:
+
+- **Wider generator tables.** Two static tables of 64 odd multiples with a width of 8, where
+  ours have 32 with a width of 6. That is about 25 additions for each half of the generator
+  scalar in place of about 32, for 12 KB more of constants.
+- **The split of the scalar.** rind calls a division-free half-GCD (`half_gcd_split_448`). Ours
+  is the lattice reduction of Pornin, about 158 steps of five shifted additions on average. Its
+  share of a verification is not measured.
+
+First step: time our lattice reduction alone, and count the additions of both verifications on
+the same input. Then decide between the two changes by their measured share.
+
 ### A4. Table lookup that the compiler vectorizes
 
 Tried on 2026-12-16 and not merged. The masks were computed before the loop behind one barrier,
@@ -190,10 +207,17 @@ not asserted.
 
 ### Candidates
 
+rind is a second reference, found on 2026-12-17: `rind/src/low/x86_64/curve448_ifma.rs`, licence
+"Apache-2.0 OR ISC OR MIT-0". It runs Ed448 on AVX-512 IFMA with 10 limbs in the mixed radix
+(45, 45, 45, 45, 44) twice, and holds the four coordinates of one point in the four lanes, as
+the vector backends of curve25519-dalek do. On the Xeon it signs in 33.7 µs and verifies with a
+decoded key in 65.0 µs, against 31.8 µs and 104.6 µs (with decoding) for hp-ecc-vec and 42.8 µs
+and 127.1 µs for cx448.
+
 | Backend | Reference to read | What is known |
 |---|---|---|
 | AVX2, x86-64 | hp-ecc-vec (BSD-3-Clause), inventory 1.5. Faz-Hernández, López, Dahab, ACM TOMS 45(3), 2019. Hışıl and others (2022), four-way ladder. Faz-Hernández and López (2026). All stored | Measured potential in note 47: 1.2 to 1.7 times over cx448 today (first table) |
-| AVX-512 IFMA, x86-64 | None found for this field (note 47) | Unknown. Own design. Only the Xeon of our machines has it |
+| AVX-512 IFMA, x86-64 | rind, `curve448_ifma.rs` | Measured: the fastest Ed448 on the Xeon. Only the Xeon of our machines has IFMA |
 | NEON, aarch64 | None found (note 47) | Unknown. Own design. The scalar multiplier of the M4 is strong, so the gain is not assured |
 | NEON, 32-bit ARM | libdecaf `arch_neon`, inline assembly, limbs interleaved in pairs (inventory 1.1) | No machine of ours measures it |
 | simd128, wasm32 | None found | Unknown. Depends on B3 |
