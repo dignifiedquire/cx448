@@ -73,30 +73,7 @@ the scalars act as a field on a group of prime order only.
 
 ## History
 
-The first version of this crate is a port of [libdecaf] by Mike Hamburg, with the same
-algorithms, structure and names:
-
-- The field of integers modulo `2^448 - 2^224 - 1`, from [Ed448-Goldilocks, a new elliptic
-  curve][goldilocks], in three backends: eight limbs of 56 bits with and without carrying
-  additions, and sixteen limbs of 28 bits. [`cpubits`] and the target architecture select
-  one.
-- Scalars modulo the group order, with Montgomery multiplication.
-- The twisted Edwards curve that is isogenous to Ed448-Goldilocks, in the extended
-  coordinates of [Twisted Edwards curves revisited][hwcd].
-- A signed comb for multiples of the generator, a signed fixed window for other points, and
-  a variable-time double multiplication for verification.
-- The Decaf448 encoding of [Decaf: eliminating cofactors through point compression][decaf].
-- Ed448 verification that multiplies by the cofactor, as [RFC 8032], section 5.2.7,
-  specifies.
-
-Changes since the port, one line each:
-
-- The point types of Ed448-Goldilocks are new, on the complete addition formulas of
-  [Twisted Edwards curves revisited][hwcd]. libdecaf has no arithmetic on that curve.
-- The multiplication of the x86-64 field backend takes the order of its products from the
-  reference backend, which compiles to faster code.
-- The variable-time double multiplication gives the right result when its second scalar is
-  zero, where libdecaf returns the identity.
+- 0.2: a port of [libdecaf] by Mike Hamburg, with the same algorithms, structure and names.
 
 ## Research
 
@@ -130,10 +107,6 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 [RFC 8410]: https://www.rfc-editor.org/rfc/rfc8410
 [RFC 9496]: https://www.rfc-editor.org/rfc/rfc9496
 [libdecaf]: https://sourceforge.net/projects/ed448goldilocks/
-[goldilocks]: https://www.shiftleft.org/papers/goldilocks/goldilocks.pdf
-[decaf]: https://www.shiftleft.org/papers/decaf/decaf.pdf
-[hwcd]: https://eprint.iacr.org/2008/522
-[`cpubits`]: https://docs.rs/cpubits
 [`rand_core`]: https://docs.rs/rand_core
 [`zeroize`]: https://docs.rs/zeroize
 [`signature`]: https://docs.rs/signature
