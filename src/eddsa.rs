@@ -25,19 +25,19 @@ use crate::{
 pub const DECAF_EDDSA_448_SIGNATURE_BYTES: usize =
     DECAF_EDDSA_448_PUBLIC_BYTES + DECAF_EDDSA_448_PRIVATE_BYTES;
 
-/// The factor an encoded point is multiplied by.
+/// The factor an encoded point is multiplied by, `eddsa_encode_ratio` of libdecaf.
 const EDDSA_ENCODE_RATIO: u32 = 4;
 
 /// The factor a decoded point is multiplied by.
 const EDDSA_DECODE_RATIO: u32 = 4 / EDDSA_ENCODE_RATIO;
 
-/// The cofactor of the curve.
+/// The cofactor of the curve, RFC 7748, section 4.2.
 const COFACTOR: u8 = 4;
 
-/// The bytes of a prehashed message.
+/// The bytes of a prehashed message, RFC 8032, section 5.2.
 pub const EDDSA_PREHASH_BYTES: usize = 64;
 
-/// The domain separator of the hash.
+/// The prefix of `dom4`, RFC 8032, section 2.
 const DOM_S: &[u8] = b"SigEd448";
 
 /// The two modes of RFC 8032, section 5.2.

@@ -29,7 +29,8 @@ const MINUS_ONE: Scalar = Scalar::literal([
     0x3fff_ffff_ffff_ffff,
 ]);
 
-/// `(l + 1) / 4`. Since `l = 3 mod 4`, a square `x` has the root `x^((l + 1) / 4)`.
+/// `(l + 1) / 4`. Since `l = 3 mod 4`, a square `x` has the root `x^((l + 1) / 4)`, the method
+/// RFC 8032, section 5.2.3, uses modulo `p`.
 const SQRT_EXPONENT: [u64; 7] = [
     0x48de_30a4_aad6_113d,
     0x085b_309c_a371_63d5,
@@ -96,8 +97,8 @@ macro_rules! prime_field {
             const NUM_BITS: u32 = 446;
             const CAPACITY: u32 = 445;
             const TWO_INV: Self = Self(TWO_INV);
-            // SafeCurves publishes the prime factors of l - 1. 7 has none of the orders
-            // (l - 1) / q, so it generates the multiplicative group.
+            // SafeCurves (safecurves.cr.yp.to/proof) publishes the prime factors of l - 1. 7 has
+            // none of the orders (l - 1) / q, so it generates the multiplicative group.
             const MULTIPLICATIVE_GENERATOR: Self = Self(Scalar::literal([7, 0, 0, 0, 0, 0, 0]));
             const S: u32 = 1;
             const ROOT_OF_UNITY: Self = Self(MINUS_ONE);

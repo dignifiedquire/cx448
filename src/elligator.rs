@@ -11,7 +11,7 @@ use crate::{
     point::Point,
 };
 
-/// `d` of Ed448-Goldilocks.
+/// `d` of Ed448-Goldilocks, RFC 8032, section 5.2.
 const EDWARDS_D: i32 = -39081;
 
 /// The choice among the preimages of a point under the Elligator map.

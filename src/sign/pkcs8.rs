@@ -13,7 +13,7 @@ use pkcs8::{
 
 use super::{PointBytes, SecretKey, SigningKey, VerifyingKey};
 
-/// The object identifier of Ed448, `id-Ed448`.
+/// The object identifier of Ed448, `id-Ed448` of RFC 8410, section 3.
 pub const ED448_ALGORITHM_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.101.113");
 
 /// The algorithm identifier of Ed448, which has no parameters.
@@ -22,7 +22,7 @@ pub const ED448_ALGORITHM_ID: AlgorithmIdentifierRef<'static> = AlgorithmIdentif
     parameters: None,
 };
 
-/// The header of the `CurvePrivateKey` that wraps the 57 bytes, an octet string.
+/// The header of the `CurvePrivateKey` of RFC 8410, section 7, an octet string of 57 bytes.
 const CURVE_PRIVATE_KEY_HEADER: [u8; 2] = [0x04, 0x39];
 
 impl TryFrom<PrivateKeyInfoRef<'_>> for SigningKey {

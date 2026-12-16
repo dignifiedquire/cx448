@@ -23,7 +23,7 @@ pub(super) const LIMB_BITS: u32 = 28;
 /// The low 28 bits of a limb.
 const MASK: Word = (1 << 28) - 1;
 
-/// The limbs of `p`.
+/// The limbs of `p = 2^448 - 2^224 - 1`, RFC 7748, section 4.2.
 pub(super) const MODULUS: Limbs = {
     let mut limbs = [MASK; 16];
     limbs[8] = MASK - 1;
@@ -40,7 +40,7 @@ pub(super) const ONE: Limbs = {
     limbs
 };
 
-/// Unreduced additions an operand of [`mul`] tolerates.
+/// Unreduced additions an operand of [`mul`] tolerates, `GF_HEADROOM` of libdecaf.
 pub(super) const HEADROOM: u32 = 2;
 
 /// Returns the limbs of eight limbs of 56 bits.

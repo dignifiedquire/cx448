@@ -11,7 +11,7 @@ use core::array;
 /// The low 56 bits of a limb.
 const MASK: u64 = (1 << 56) - 1;
 
-/// The limbs of `p`.
+/// The limbs of `p = 2^448 - 2^224 - 1`, RFC 7748, section 4.2.
 pub(super) const MODULUS: Limbs = [MASK, MASK, MASK, MASK, MASK - 1, MASK, MASK, MASK];
 
 /// Limbs of 56 bits in little-endian order, with the value `sum(limb[i] * 2^(56 * i))`.
@@ -35,7 +35,7 @@ pub(super) const ZERO: Limbs = [0; 8];
 /// The limbs of the multiplicative identity.
 pub(super) const ONE: Limbs = [1, 0, 0, 0, 0, 0, 0, 0];
 
-/// Unreduced additions an operand of [`mul`] tolerates.
+/// Unreduced additions an operand of [`mul`] tolerates, `GF_HEADROOM` of libdecaf.
 pub(super) const HEADROOM: u32 = 60;
 
 /// Returns the limbs of eight limbs of 56 bits.

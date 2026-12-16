@@ -22,10 +22,10 @@ use crate::{
     x448::X448_BASEPOINT_BYTES,
 };
 
-/// The coefficient `d` of the curve.
+/// The coefficient `d` of the curve, RFC 8032, section 5.2.
 const EDWARDS_D: i32 = -39081;
 
-/// The bits of a window of the scalar multiplication.
+/// The bits of a window of the scalar multiplication, a choice of this crate.
 const WINDOW_BITS: usize = 4;
 
 /// A point of the curve, in the extended coordinates of Hisil, Wong, Carter and Dawson.
@@ -128,9 +128,12 @@ impl EdwardsPoint {
         MontgomeryPoint(u.serialize())
     }
 
-    /// Returns `self + rhs`, by the unified addition of Hisil, Wong, Carter and Dawson.
+    /// Returns `self + rhs`, by the unified addition of Hisil, Wong, Carter and Dawson,
+    /// "Twisted Edwards curves revisited", section 3.1.
     ///
-    /// The formulas are complete on this curve, because `1` is a square and `d` is not.
+    /// The section states that the formulas are complete when `a` is a square and `d` is not.
+    /// Here `a = 1`, and Hamburg, "Ed448-Goldilocks, a new elliptic curve", section 4, states
+    /// that `d` is not a square.
     fn add_point(&self, rhs: &Self) -> Self {
         let a = self.x.mul(&rhs.x);
         let b = self.y.mul(&rhs.y);
@@ -552,7 +555,8 @@ impl CompressedEdwardsY {
         let is_last_valid = (last & 0x7f).ct_eq(&0);
 
         FieldElement::deserialize(y_bytes).and_then(|y| {
-            // x^2 = (y^2 - 1) / (d * y^2 - 1), and the denominator is never zero.
+            // x^2 = (y^2 - 1) / (d * y^2 - 1). The denominator is never zero, because d is not
+            // a square.
             let yy = y.sqr();
             let u = yy.sub(&FieldElement::ONE);
             let v = yy.mulw::<EDWARDS_D>().sub(&FieldElement::ONE);

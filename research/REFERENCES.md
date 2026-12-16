@@ -1,5 +1,7 @@
 # cx448 literature: annotated bibliography
 
+Every constant and assumption in the code has a row in `SOURCES.md`, which `check-constants.py` writes and checks against the stored sources.
+
 Collected 2026-12-15. Scope: the p448 field, the Ed448-Goldilocks Edwards curve, Curve448 and X448, Ed448 signatures, Decaf448, hash-to-curve, and arithmetic modulo the group order.
 
 ## How to read this document
@@ -31,6 +33,7 @@ Paths under "Implemented in" are relative to `research/refs/`. They were checked
 - Verified: title page text matched, 10 pages. Sections 1 to 6 were read in full.
 - Notes: Section 3.2 defines p = 2^448 - 2^224 - 1 and gives the golden-ratio Karatsuba identity with phi = 2^224: (a + b phi)(c + d phi) = (ac + bd) + ((a + b)(c + d) - ac) phi mod p. This is the core of every fast multiplication for this field. The same section gives the limb choices: 16 limbs of 28 bits on 32-bit machines and 8 limbs of 56 bits on 64-bit machines. It also gives the headroom bounds. With 28-bit limbs, inputs below 2^28 * 5/4 allow one unreduced addition per multiplicand. With 56-bit limbs the paper states that reduced limbs can be magnified by a factor of up to 41 before the 128-bit accumulator can overflow. Section 3.2 also states that a 448-bit string reduced mod p has bias about 2^-224, and that scalars may be produced by truncating to 446 bits. Section 4 fixes the curve x^2 + y^2 = 1 + d x^2 y^2 with d = -39081, cofactor 4, and gives the base point. Section 5 states that the implementation works internally on the 4-isogenous twisted Edwards curve with a = -1 and d = -39082, uses signed all-bits-set combs for key generation and signing (5 combs of 5 teeth on 64-bit, 15 KiB), wNAF for verification and a Montgomery ladder for ECDH.
 - Implemented in: `libdecaf/src/p448/arch_x86_64/f_impl.c`, `libdecaf/src/p448/arch_neon/f_impl.c`, `libdecaf/src/per_curve/decaf.tmpl.c` (comb and wNAF configuration at lines 38 to 46), `openssl/crypto/ec/curve448/arch_64/f_impl64.c`.
+- Used in cx448: section 4 states that d = -39081 is not a square modulo p, which the completeness of the addition and the decoding in `src/edwards.rs` rest on. Section 3.2 is the source of the split at phi = 2^224 in the field multiplications. Rows in `SOURCES.md`.
 
 ### [Ham14] Hamburg, "Twisting Edwards curves with isogenies" (2014)
 
@@ -73,6 +76,7 @@ Paths under "Implemented in" are relative to `research/refs/`. They were checked
 - Venue: DOI 10.1007/978-3-540-89255-7_20 as cited in `circl`. IACR ePrint 2008/522 (number confirmed). The conference name was not checked.
 - Status: NOT DOWNLOADED. The ePrint PDF is blocked for automated clients and `www.iacr.org/archive/asiacrypt2008/53500329/53500329.pdf` returned 403. Manual URL: https://eprint.iacr.org/2008/522.pdf
 - Notes: no reading. The content is covered by Section 5.1 of [His10], written by the first author.
+- Used in cx448: section 3.1 gives the unified addition of `EdwardsPoint` and states that it is complete when d is not a square and a is a square (`src/edwards.rs`, `add_point`). Row in `SOURCES.md`.
 
 ### [LYX24] Li, Yu, Xu, "Fast and simple point operations on Edwards448 and E448" (2024)
 

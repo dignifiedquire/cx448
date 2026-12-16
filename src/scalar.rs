@@ -44,7 +44,7 @@ cpubits::cpubits! {
 /// The bits of a limb.
 const WBITS: u32 = Word::BITS;
 
-/// The bits of the group order.
+/// The bits of the group order `l`, `scalar_bits` of libdecaf's `curve_data.py`.
 pub const SCALAR_BITS: usize = 446;
 
 /// The limbs of a scalar.
@@ -53,10 +53,10 @@ pub const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
 /// The bytes of an encoded scalar.
 pub const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
 
-/// `-1 / q` modulo the limb.
+/// `-1 / l` modulo the limb, as in `scalar.tmpl.c` of libdecaf.
 const MONTGOMERY_FACTOR: Word = 0x03bd_440f_ae91_8bc5_u64 as Word;
 
-/// The group order.
+/// The group order `l` of RFC 8032, section 5.2.
 const SC_P: Scalar = Scalar::literal([
     0x2378_c292_ab58_44f3,
     0x216c_c272_8dc5_8f55,
@@ -67,7 +67,7 @@ const SC_P: Scalar = Scalar::literal([
     0x3fff_ffff_ffff_ffff,
 ]);
 
-/// `2^896` modulo the group order.
+/// `2^896` modulo the group order, as in `scalar.tmpl.c` of libdecaf.
 const SC_R2: Scalar = Scalar::literal([
     0xe353_9257_049b_9b60,
     0x7af3_2c4b_c1b1_95d9,

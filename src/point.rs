@@ -30,10 +30,10 @@ use crate::{
 /// The bits of a scalar limb.
 const WBITS: usize = Word::BITS as usize;
 
-/// The window of the variable-base multiplications.
+/// The window of the variable-base multiplications, `window_bits` of libdecaf.
 const DECAF_WINDOW_BITS: usize = 5;
 
-/// The combs of the fixed-base table.
+/// The combs of the fixed-base table, `combs` of libdecaf's `curve_data.py`.
 const COMBS_N: usize = 5;
 
 /// The teeth of a comb.
@@ -42,16 +42,17 @@ const COMBS_T: usize = 5;
 /// The spacing of the teeth.
 const COMBS_S: usize = 18;
 
-/// The table bits of the generator in the variable-time double multiplication.
+/// The table bits of the generator in the variable-time double multiplication, `wnaf` of
+/// libdecaf's `curve_data.py`.
 const DECAF_WNAF_FIXED_TABLE_BITS: usize = 5;
 
 /// The table bits of the other point in the variable-time double multiplication.
 const DECAF_WNAF_VAR_TABLE_BITS: usize = 3;
 
-/// The cofactor of the curve.
+/// The cofactor of the curve, RFC 7748, section 4.2.
 const COFACTOR: u8 = 4;
 
-/// The factor between a point and its X448 encoding.
+/// The factor between a point and its X448 encoding, `x_encode_ratio` of libdecaf.
 const DECAF_X448_ENCODE_RATIO: u32 = 2;
 
 /// The bytes of an X448 public key.
@@ -60,10 +61,10 @@ pub const X_PUBLIC_BYTES: usize = SER_BYTES;
 /// The bytes of an X448 private key.
 pub const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
 
-/// The bits of an X448 private key.
+/// The bits of an X448 private key, RFC 7748, section 5.
 const X_PRIVATE_BITS: usize = 448;
 
-/// The bytes of an Ed448 public key.
+/// The bytes of an Ed448 public key, RFC 8032, section 5.2.5.
 pub const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
 
 /// The bytes of an Ed448 private key.
@@ -90,23 +91,23 @@ impl fmt::Debug for XPrivateKey {
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct EddsaPoint(pub [u8; DECAF_EDDSA_448_PUBLIC_BYTES]);
 
-/// The u-coordinate of the X448 base point.
+/// The u-coordinate of the X448 base point, `u = 5` of RFC 7748, section 4.2.
 pub const DECAF_X448_BASE_POINT: XCoordinate = {
     let mut base = [0; X_PUBLIC_BYTES];
     base[0] = 5;
     XCoordinate(base)
 };
 
-/// `d` of Ed448-Goldilocks.
+/// `d` of Ed448-Goldilocks, RFC 8032, section 5.2.
 const EDWARDS_D: i32 = -39081;
 
-/// `d` of the twisted curve.
+/// `d` of the isogenous twisted curve with `a = -1`, as in `decaf.tmpl.c` of libdecaf.
 const TWISTED_D: i32 = EDWARDS_D - 1;
 
 /// The absolute value of [`TWISTED_D`], which is negative.
 const EFF_D: i32 = -TWISTED_D;
 
-/// `2^450 - 1` modulo the group order.
+/// `2^450 - 1` modulo the group order, by the formula in `decaf.tmpl.c` of libdecaf.
 const POINT_SCALARMUL_ADJUSTMENT: Scalar = Scalar::literal([
     0xc873_d6d5_4a7b_b0cf,
     0xe933_d8d7_23a7_0aad,
@@ -120,7 +121,7 @@ const POINT_SCALARMUL_ADJUSTMENT: Scalar = Scalar::literal([
 /// `2^(COMBS_N * COMBS_T * COMBS_S) - 1` modulo the group order.
 const PRECOMPUTED_SCALARMUL_ADJUSTMENT: Scalar = POINT_SCALARMUL_ADJUSTMENT;
 
-/// The square root of `-EDWARDS_D` below `p / 2`.
+/// The square root of `-EDWARDS_D` below `p / 2`, by the formula in `decaf.tmpl.c` of libdecaf.
 const RISTRETTO_FACTOR: FieldElement = FieldElement::literal([
     0x0042_ef0f_4557_2736,
     0x007b_f6aa_20ce_5296,
@@ -416,7 +417,7 @@ impl Point {
         t: FieldElement::ZERO,
     };
 
-    /// The generator of the prime-order subgroup.
+    /// The generator of the prime-order subgroup, `point_base` of libdecaf's `decaf_tables.c`.
     pub const BASE: Self = Self {
         x: FieldElement::literal([
             0x0000_0000_0000_0000,
