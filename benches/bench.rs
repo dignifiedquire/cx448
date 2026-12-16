@@ -117,6 +117,20 @@ fn field_x4(c: &mut Criterion) {
             x
         });
     });
+    group.bench_function("sqrn 100, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x).sqrn(100);
+            x
+        });
+    });
+    group.bench_function("sqrn 100, four scalar", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            x = array::from_fn(|k| black_box(x[k]).sqrn(100));
+            x
+        });
+    });
     group.bench_function("add_nr and sub_nr, four-way", |bench| {
         let mut x = a4;
         bench.iter(|| {
