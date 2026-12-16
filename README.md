@@ -82,6 +82,10 @@ the scalars act as a field on a group of prime order only.
 - [`research/IMPLEMENTATIONS.md`](research/IMPLEMENTATIONS.md) surveys other implementations.
 - [`research/SOURCES.md`](research/SOURCES.md) names the published source of every constant
   and assumption in the code.
+- [`research/LIBDECAF-MAP.md`](research/LIBDECAF-MAP.md) maps each ported function to its
+  definition in libdecaf.
+- [`research/OPTIMIZATION-PLAN.md`](research/OPTIMIZATION-PLAN.md) orders the planned
+  optimizations.
 
 ## License
 

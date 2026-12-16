@@ -1,0 +1,253 @@
+# cx448 optimization plan
+
+Drafted on 2026-12-16 for cx448 at commit `f9ca82b`. Nothing in this plan is started.
+
+The plan builds on [`IMPLEMENTATIONS.md`](IMPLEMENTATIONS.md), the technique inventory, and on
+the measurements of 2026-12-16. The measurement data, the survey called note 47 and the files
+named `RESULTS.md` and `bytecode/` below are kept outside this repository, with the benchmark
+harness.
+
+## Goal
+
+cx448 is the fastest implementation we can measure for X448 and Ed448 on every machine we have,
+in a default build. It may leave the algorithms of libdecaf to get there (decision of
+2026-12-16).
+
+"Fastest" needs a list of rivals and of machines, and both are incomplete today (see track M).
+
+## Where cx448 stands against the best rival
+
+Default build, microseconds. cx448 and the scalar rivals are from `RESULTS.md` (one harness,
+fastest of three passes). The hp-ecc-vec figures are from note 47, Table 47-1. They come from a
+C timing loop and are comparable to a few percent at best.
+
+| Operation | M4: cx448 | Best rival | EPYC: cx448 | Best scalar rival | AVX2 rival | Xeon: cx448 | Best scalar rival | AVX2 rival |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| X448 public key | 19.87 | 18.23 libdecaf | 57.45 | 51.00 libdecaf | 37.4 | 47.58 | 45.26 libdecaf | 26.4 |
+| X448 shared secret | 62.26 | 68.20 libdecaf | 183.14 | 170.34 libdecaf | 153.6 | 151.65 | 150.73 libdecaf | 94.9 |
+| Ed448 key generation | 20.65 | 18.75 libdecaf | 59.05 | 51.91 libdecaf | 37.8 | 49.16 | 46.37 libdecaf | 26.7 |
+| Ed448 sign | 21.43 | 20.53 libdecaf | 61.43 | 60.49 libdecaf | 42.2 | 51.48 | 49.75 libdecaf | 30.4 |
+| Ed448 verify | 69.61 | 61.35 libdecaf | 204.51 | 184.72 libdecaf | 150.3 | 165.68 | 161.65 libdecaf | 98.6 |
+
+The AVX2 rival is hp-ecc-vec. It has no aarch64 code.
+
+cx448 leads in one cell of fifteen against scalar rivals, and in none against hp-ecc-vec.
+
+Primitives, nanoseconds unless marked, same harness:
+
+| Primitive | M4: cx448 | Best rival | EPYC: cx448 | Best rival | Xeon: cx448 | Best rival |
+|---|---:|---:|---:|---:|---:|---:|
+| Field multiplication | 14.2 | 14.2 libdecaf | 44.0 | 40.5 libdecaf | 37.8 | 39.7 libdecaf |
+| Field squaring | 14.5 | 11.0 fiat | 38.0 | 33.0 OpenSSL | 33.8 | 26.2 fiat |
+| Field inversion | 6.17 µs | 2.75 µs crrl | 16.82 µs | 5.28 µs crrl | 14.73 µs | 4.91 µs crrl |
+
+Two facts here were missing from the first draft.
+
+- **Inversion is 2.2 to 3.2 times slower than crrl's.** cx448 uses libdecaf's Fermat chain (447
+  squarings). crrl uses a constant-time binary GCD.
+- **Squaring is 15% to 32% slower than the best rival**, and the best rival is fiat's schoolbook
+  squaring with 36 products, not libdecaf's Karatsuba squaring with 30.
+
+## What each track can reach
+
+The figures in this section are arithmetic on the measured primitives, not measurements.
+
+| Track | Reaches the goal on |
+|---|---|
+| A, portable algorithms | The M4, if the projections hold. Scalar rivals on x86-64 for four operations of five |
+| B, code generation | Helps A. Alone it gives parity with libdecaf at best |
+| C, vector backends | The only way to approach hp-ecc-vec on x86-64. Matching it is plausible. Beating it is not promised. On aarch64 the gain is unknown |
+| M, measurement | Decides whether the claim "fastest" can be made at all |
+
+## Rules for every item
+
+1. Each technique that libdecaf lacks needs a published source with a stored copy, and an
+   existing implementation to read. The sources named below are already in `research/papers/`.
+2. Read the machine code first. Benchmark only where the reading predicts a difference.
+3. Measure on all three machines, in alternating passes under the bench lock, fastest of three.
+   On the EPYC add hardware counters.
+4. Accept a change when it gains at least 3% on a named operation on one machine and loses no
+   more than 1% on any operation on any machine.
+5. One change per commit. `cargo make check` and the constant-time analysis pass before each.
+6. A change that leaves libdecaf gets a doc comment, a row in `research/LIBDECAF-MAP.md` and a
+   line in the README History.
+7. `unsafe` and `cpufeatures` enter only with track C, in one module per backend.
+
+## Track A: portable algorithms
+
+### A1. Inversion by constant-time binary GCD
+
+- **Source:** Pornin, "Optimized binary GCD for modular inversion" (2020), listed as [Por20].
+  Mahboubi and others (2026) prove its correctness, listed as [MMSV26]. Implementation to read:
+  crrl, `backend/w64/gf448.rs:1263-1422` (inventory 2.2).
+- **Applies to:** the one plain inversion at the end of an X448 call, of an X448 key generation,
+  of an Ed448 key generation and of a signature. It does not apply to square roots.
+- **Projection**, from the primitive figures above, conversion between limb forms not counted:
+
+| Operation | M4 | Best rival | EPYC | Best scalar rival | Xeon | Best scalar rival |
+|---|---:|---:|---:|---:|---:|---:|
+| X448 public key | 16.5 | 18.23 | 45.9 | 51.00 | 37.8 | 45.26 |
+| X448 shared secret | 58.8 | 68.20 | 171.6 | 170.34 | 141.8 | 150.73 |
+| Ed448 key generation | 17.2 | 18.75 | 47.5 | 51.91 | 39.3 | 46.37 |
+| Ed448 sign | 18.0 | 20.53 | 49.9 | 60.49 | 41.7 | 49.75 |
+
+- **Risk:** the input is secret, so the constant-time analysis decides. crrl works on 7 limbs of
+  64 bits and cx448 on 8 of 56, so the port is not verbatim. The gain shrinks by the conversion.
+- **First step:** read crrl's routine and [Por20] together, and count what a version on our
+  limbs costs.
+
+### A2. Squaring
+
+- **Measured:** see the primitive table. fiat's squaring beats ours by 24% on the M4 and by 22%
+  on the Xeon with more products. Inventory section 15 already notes that the product count does
+  not decide this.
+- **Applies to:** every operation. A square root is 445 squarings, a doubling holds 4.
+- **Size:** each nanosecond per squaring is worth about 0.45 µs per decoding or encoding and
+  about 1.8 µs per variable-base multiplication (445 doublings).
+- **First step:** read the machine code of our squaring, of libdecaf's and of fiat's on aarch64
+  and on x86-64. Then measure fiat's formula inside our limb form on all three machines.
+- **Risk:** low for the reading. A second squaring formula per architecture needs its own tests
+  and probes.
+
+### A3. Verification with half-size scalars
+
+- **Source:** Antipa and others, "Accelerated verification of ECDSA signatures" (2005), stored.
+  Implementation to read: crrl, `ed448.rs:995-1136` and `backend/w64/lagrange.rs:285-501`
+  (inventory 15, row "Verification").
+- **Idea:** split the equation so that the scalars have half the length. About 225 doublings
+  replace about 446.
+- **Size:** a doubling costs 113 ns on the M4, so about 25 µs of 69.6 µs before the cost of the
+  lattice reduction, which is not measured for our code.
+- **Risk:** medium. It adds a lattice reduction. All inputs are public. It must give the same
+  accept and reject decisions, which the Wycheproof and RFC vectors check.
+- **Why needed:** verification is the one operation that A1 does not touch.
+
+### A4. Table lookup that the compiler vectorizes
+
+- **Measured:** fixed-base multiplication is 6% to 11% behind libdecaf.
+- **Suspected, not measured:** libdecaf masks whole vector registers. Ours masks word by word
+  with a barrier per entry.
+- **First step:** read both loops in the fixed-base multiplication.
+
+### A5. Differences left from the audit of the port
+
+The fixed-window table written twice, `constant_time_insert` through `subtle`, the cost of each
+`Choice` (148 sites), and the 8-byte alignment of field elements. Read first, measure only what
+the reading supports.
+
+## Track B: code generation
+
+### B1. Squaring on aarch64 against libdecaf
+
+Same 30 products, 15% slower. Covered by the reading in A2.
+
+### B2. Stack stores in the x86-64 field on AMD
+
+Measured: 40 stack stores against 16 in a multiplication, 9% to 10% slower than libdecaf on the
+EPYC, faster on the Xeon (`bytecode/`). Two untested ideas: limb sums as arrays, and a product
+order with fewer live values. High risk, since a gain on one vendor has so far been a loss on
+the other. If A2 adopts another squaring formula, repeat the reading before any work here.
+
+### B3. wasm32 backend choice
+
+The 64-bit backend makes 48 library calls per multiplication on wasm32. Measure both limb
+widths under wasmtime and select the faster. Backend selection only.
+
+## Track C: vector backends
+
+Decision of 2026-12-16: cx448 gets a vector implementation on every backend where it
+is worth it. Writing one ourselves is acceptable. Each must be constant time, use intrinsics
+(`core::arch`, no assembly), and pass the full tests.
+
+This lifts the earlier limit that a vector backend needs an existing reference. Rule 1 still
+holds for mathematical claims: a bound or an identity we rely on is cited or machine-checked,
+not asserted.
+
+### Candidates
+
+| Backend | Reference to read | What is known |
+|---|---|---|
+| AVX2, x86-64 | hp-ecc-vec (BSD-3-Clause), inventory 1.5. Faz-Hernández, López, Dahab, ACM TOMS 45(3), 2019. Hışıl and others (2022), four-way ladder. Faz-Hernández and López (2026). All stored | Measured potential in note 47: 1.2 to 1.7 times over cx448 today (first table) |
+| AVX-512 IFMA, x86-64 | None found for this field (note 47) | Unknown. Own design. Only the Xeon of our machines has it |
+| NEON, aarch64 | None found (note 47) | Unknown. Own design. The scalar multiplier of the M4 is strong, so the gain is not assured |
+| NEON, 32-bit ARM | libdecaf `arch_neon`, inline assembly, limbs interleaved in pairs (inventory 1.1) | No machine of ours measures it |
+| simd128, wasm32 | None found | Unknown. Depends on B3 |
+
+### Shape of the work
+
+Four field elements side by side in 28-bit limbs, with the point formulas packed to fill the
+lanes, is the published design for AVX2. It is a second arithmetic, not a faster copy of the
+scalar one, so the point formulas and the ladder are written again for it.
+
+### Gate per backend: is it worth it
+
+Before a backend is built in full, one prototype of its field multiplication and squaring is
+measured against the scalar backend on the target machine. The backend goes ahead when the
+prototype, scaled by the operation counts of the ladder and of the fixed-base multiplication,
+predicts at least 15% on a whole operation. The threshold is a proposal.
+
+### Requirements, from the decision
+
+| Requirement | How it is met |
+|---|---|
+| Constant time | Probes in the cargo-checkct driver for every vector routine that sees a secret. Note 37 found "unknown" verdicts for AVX2 code in the tool, so this must be tried on the prototype, before the backend is written. A backend whose probes cannot be made conclusive does not ship |
+| Intrinsics | `core::arch` only. `unsafe` confined to one module per backend, each block with its full SAFETY argument. `forbid(unsafe_code)` becomes `deny` |
+| Run-time selection | `cpufeatures`, in the RustCrypto way, with the enum around whole operations that was agreed for the backend architecture. Not needed where the feature is in the target baseline (NEON on aarch64) |
+| Full testing | The existing per-backend test macro runs every field test on the vector field. Each vector routine is compared with the scalar backend on random and on boundary inputs. The RFC and Wycheproof vectors run once per selectable backend. CI runs each backend, under emulation where no runner has the feature. Mutation runs as for the scalar backends |
+
+### Order within the track
+
+1. AVX2, because it has a published design and a measured target.
+2. NEON on aarch64, because the M4 is a machine we measure and track A alone may not hold the
+   lead there.
+3. AVX-512 IFMA, wasm simd128 and 32-bit NEON, each only after its gate.
+
+## Track M: measurement
+
+The goal cannot be claimed with the present harness.
+
+| Gap | Action |
+|---|---|
+| hp-ecc-vec and rfc7748_precomputed are measured by a separate C timing loop | Link them into `bench448` through FFI, as libdecaf is |
+| circl, Botan and wolfSSL are read but not measured | Add them, or state in the results that they are not compared |
+| Three machines only: M4, Zen 2, Ice Lake | Name the machines the claim covers. No 32-bit, no Cortex-M, no newer AMD or Intel core |
+| No figure with the `zeroize` feature on | One run of the harness with it |
+| The Cortex-M4 results in the stored papers are assembly | Out of reach without assembly, which cx448 excludes |
+
+## Order
+
+1. **M:** hp-ecc-vec and rfc7748_precomputed in the harness, so that targets and results share
+   one measurement.
+2. **A1:** inversion. Largest projected gain for the least code, on every machine.
+3. **A2 with B1:** squaring.
+4. **A3:** verification.
+5. Re-measure and restate this plan.
+6. **A4, A5, B3.**
+7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
+   beside track A, because its outcome decides whether the track is possible.
+8. **B2** only if the gap on AMD survives the steps above.
+
+## What this plan does not promise
+
+- That the projections hold. They are sums of measured primitives.
+- That an AVX2 backend in Rust beats hp-ecc-vec, or that a NEON backend beats the scalar code
+  on the M4. Each gate answers that before the work is done.
+- That the constant-time tool can give a verdict on vector code. If it cannot, the requirement
+  of the decision is not met, and the backend waits.
+- Anything for platforms we do not measure.
+- Left alone on purpose: the by-value doubling, which costs one copy and affects only the public
+  `double`.
+
+## Rejected on 2026-12-16, with figures
+
+| Idea | Result |
+|---|---|
+| Thin run-time wrapper with AVX2, BMI2 and ADX around the scalar ladder | -1.0% EPYC, -4.4% Xeon |
+| Carries without double-word shifts | -3% to -5% EPYC, +4% to +6% Xeon |
+| One shared inlined doubling body | Lone doubling -4.8%, verification +1.0% |
+| libdecaf's product order in the x86-64 multiplication | 8% slower in Rust (2026-12-15) |
+
+## Open decisions
+
+1. Is 15% on a whole operation the right gate for a vector backend?
+2. Which rivals and machines must the claim "fastest" cover (track M)?
