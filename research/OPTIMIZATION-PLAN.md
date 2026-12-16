@@ -108,16 +108,16 @@ The figures in this section are arithmetic on the measured primitives, not measu
 
 ### A2. Squaring
 
-- **Measured:** see the primitive table. fiat's squaring beats ours by 14% on the M4, with more
-  products. Inventory section 15 already notes that the product count does not decide this. The
-  server figures wait for a new measurement.
-- **Applies to:** every operation. A square root is 445 squarings, a doubling holds 4.
-- **Size:** each nanosecond per squaring is worth about 0.45 µs per decoding or encoding and
-  about 1.8 µs per variable-base multiplication (445 doublings).
-- **First step:** read the machine code of our squaring, of libdecaf's and of fiat's on aarch64
-  and on x86-64. Then measure fiat's formula inside our limb form on all three machines.
-- **Risk:** low for the reading. A second squaring formula per architecture needs its own tests
-  and probes.
+Done in `61e15baf1f4c`, and not as first planned.
+
+- **fiat's formula was tried and rejected.** Inside our portable backend it made the operations
+  built on squaring 4% to 6% slower on the M4. Its lead in the harness came from being inlined
+  into the benchmark loop, where our squaring is a call.
+- **What that showed instead:** as a call, each squaring of a chain passes its result through
+  memory. A square root is a chain of 445 squarings, each waiting for the one before.
+- **The change:** the squaring is inlined into `sqrn`, so the limbs stay in registers along a
+  chain. Decoding, encoding and the map from a hash are 24% to 30% faster on all three machines,
+  verification 4% to 5%, and the X448 shared secret 3% to 4%.
 
 ### A3. Verification with half-size scalars
 
@@ -230,8 +230,7 @@ The goal cannot be claimed with the present harness.
    one measurement. Done for the two servers.
 2. **A1:** inversion. Done in `f2f786e`, except inside the X448 ladder, see the open question
    below.
-3. **A2:** squaring, after the primitives are measured again on the servers with the corrected
-   harness.
+3. **A2:** squaring. Done in `61e15baf1f4c`, in another form than planned, see A2.
 4. **A3:** verification.
 5. Re-measure and restate this plan.
 6. **A4, A5, B3.**
@@ -276,6 +275,8 @@ machine code to agree with it.
 | Carries without double-word shifts | -3% to -5% EPYC, +4% to +6% Xeon |
 | One shared inlined doubling body | Lone doubling -4.8%, verification +1.0% |
 | libdecaf's product order in the x86-64 multiplication | 8% slower in Rust (2026-12-15) |
+| fiat's squaring formula in the portable backend | Squaring chains +5% to +6% on the M4 |
+| Ladder products written straight into their destination | Shared secret +10% M4, +7% Xeon, +4% EPYC |
 
 ## Open decisions
 
