@@ -2,11 +2,13 @@ use crate::rng::{PrivateRng, PublicRng};
 use checkct_macros::checkct;
 use core::hint::black_box;
 use cx448::{
+    CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
     eddsa::{
         Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
         decaf_ed448_derive_public_key,
     },
     elligator::Hint,
+    ff::Field,
     field::FieldElement,
     point::{
         DECAF_X448_BASE_POINT, Identity, Point, Precomputed, XCoordinate, XPrivateKey, decaf_x448,
@@ -42,6 +44,15 @@ fn secret_point() -> Point {
 
 fn public_point() -> Point {
     Point::point_from_hash_nonuniform(&public_bytes())
+}
+
+fn secret_edwards_scalar() -> EdwardsScalar {
+    EdwardsScalar::from_bytes_mod_order_slice(&secret_bytes::<114>())
+}
+
+/// Returns a secret point of Ed448, a secret multiple of the generator.
+fn secret_edwards_point() -> EdwardsPoint {
+    EdwardsPoint::GENERATOR * secret_edwards_scalar()
 }
 
 macro_rules! probe {
@@ -187,4 +198,29 @@ probe!(
         Mode::Ed448ph,
         &public_bytes::<8>()
     )
+);
+
+probe!(
+    edwards_mul,
+    EdwardsPoint::GENERATOR * secret_edwards_scalar()
+);
+probe!(edwards_add_double_and_compress, {
+    let p = secret_edwards_point();
+    (p + p.double()).compress()
+});
+probe!(
+    edwards_decompress_unchecked,
+    CompressedEdwardsY(secret_bytes()).decompress_unchecked()
+);
+probe!(
+    edwards_is_torsion_free,
+    secret_edwards_point().is_torsion_free()
+);
+probe!(
+    edwards_subgroup_point_new,
+    EdwardsSubgroupPoint::new(secret_edwards_point())
+);
+probe!(
+    scalar_sqrt,
+    DecafScalar::from_bytes_mod_order_slice(&secret_bytes::<112>()).sqrt()
 );
