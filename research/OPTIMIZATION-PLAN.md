@@ -244,6 +244,41 @@ predicts at least 15% on a whole operation. The threshold is a proposal.
 | Run-time selection | `cpufeatures`, in the RustCrypto way, with the enum around whole operations that was agreed for the backend architecture. Not needed where the feature is in the target baseline (NEON on aarch64) |
 | Full testing | The existing per-backend test macro runs every field test on the vector field. Each vector routine is compared with the scalar backend on random and on boundary inputs. The RFC and Wycheproof vectors run once per selectable backend. CI runs each backend, under emulation where no runner has the feature. Mutation runs as for the scalar backends |
 
+### AVX2 gate, measured on 2026-12-17
+
+The prototype is `src/field/avx2.rs` on the branch `exp/avx2`: four field elements in 16 limbs
+of 28 bits, behind the `hazmat` feature, used by no operation. Build with `hazmat,zeroize`,
+fastest of three passes, nanoseconds. The Xeon ran under a load average of 120 to 380.
+
+| Primitive | EPYC 7302P | Xeon 8358P |
+|---|---:|---:|
+| Scalar multiplication, one call | 47.5 | 40.6 |
+| Scalar squaring, one call | 38.3 | 34.1 |
+| Scalar squaring, in a chain of 100 | 27.8 | 22.8 |
+| Four-way multiplication, one call | 79.0 | 61.4 |
+| Four-way multiplication, one Karatsuba level, one call | 98.4 | 71.9 |
+| Four-way squaring, one call | 64.5 | 49.8 |
+| Four-way squaring, in a chain of 100 | 47.5 | 35.5 |
+| Four-way `add_nr` and `sub_nr`, two calls | 65.5 | 53.7 |
+| Four-way conditional swap, one call | 20.4 | 12.8 |
+| Three copies of a four-way element, no operation | 19.7 | 13.7 |
+
+- **A call from the benchmark costs 14 to 17 ns for a four-way value**, since 512 bytes are
+  copied three times. The chain of squarings is the one figure without it.
+- **In a chain, four squarings in the vector take 2.3 (EPYC) and 2.6 (Xeon) times less** than
+  four scalar ones, not 4 times. The multiplication has 144 `vpmuludq` in 661 instructions, of
+  which about 300 move registers to and from the stack.
+- **Prediction, arithmetic on these figures:** X448 shared secret 126 to 151 µs on the EPYC
+  (today 180.4) and 96 to 117 µs on the Xeon (today 148.5). Ed448 signing 41 to 46 µs on the
+  EPYC (today 49.2) and 35 to 39 µs on the Xeon (today 42.5), with one point in the four lanes.
+  The low end of each range estimates the additions from their instruction count, the high end
+  takes them as measured through the benchmark.
+- **Verdict:** X448 passes the gate of 15% on both machines at both ends. Signing passes it
+  only at the low end. Neither reaches hp-ecc-vec on the EPYC.
+- **Before the backend is built:** one ladder step inside a single function with AVX2, to
+  replace the estimate of the additions by a measurement, and a multiplication with fewer
+  moves.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
