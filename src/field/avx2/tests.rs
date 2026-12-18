@@ -88,6 +88,17 @@ fn check_sqr(a: &[Limbs28; 4]) {
     assert!(is_below(&limbs, 1 << 29));
 }
 
+fn check_sqr_second_pair(a: &[Limbs28; 4]) {
+    let square = x4(a).sqr_second_pair();
+    let (limbs, elements) = (square.limbs(), square.elements());
+    for k in 2..4 {
+        assert_eq!(limbs[k], arch_32::sqr(&a[k]), "lane {k}");
+        let expected = element(&a[k]).sqr();
+        assert_eq!(elements[k].serialize(), expected.serialize(), "lane {k}");
+    }
+    assert!(limbs[2..].iter().flatten().all(|limb| *limb < 1 << 29));
+}
+
 fn check_add_nr(a: &[Limbs28; 4], b: &[Limbs28; 4]) {
     let sum = x4(a).add_nr(&x4(b));
     let (limbs, elements) = (sum.limbs(), sum.elements());
@@ -203,6 +214,11 @@ proptest! {
     }
 
     #[test]
+    fn sqr_second_pair_matches_the_scalar_backends(a in lanes(LOOSE)) {
+        check_sqr_second_pair(&a);
+    }
+
+    #[test]
     fn sqrn_repeats_the_squaring(a in lanes(LOOSE), n in 1u32..9) {
         let limbs = x4(&a).sqrn(n).limbs();
         for k in 0..4 {
@@ -280,6 +296,7 @@ fn mul_and_sqr_match_at_the_boundary() {
     for (a, b) in boundary_pairs() {
         check_mul(&a, &b);
         check_sqr(&a);
+        check_sqr_second_pair(&a);
     }
 }
 

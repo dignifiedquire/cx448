@@ -668,7 +668,7 @@ row(
 ASSUMPTIONS = [
     (
         "The columns of the vector multiplication fit 64 bits for operands within `HEADROOM`.",
-        "field/avx2.rs, `mul`, `sqr`",
+        "field/avx2.rs, `mul`, `sqr`, `sqr_second_pair`",
         "libdecaf `p448/arch_32/f_impl.h`, `GF_HEADROOM`: each lane holds the values of `gf_mul` of "
         f"`arch_32`. {NS20}, appendix A, states the bound for limbs of 28 bits. The tests compare every "
         "limb with `arch_32`, also with every limb of both operands at the bound.",

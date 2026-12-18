@@ -42,6 +42,13 @@
 //! constant adds the products of their step 13 before it carries. Its chain is their `Reduce2`
 //! and the one of `gf_mulw_unsigned` of libdecaf (`arch_32/f_impl.c`).
 //!
+//! The step uses the squares of lanes 2 and 3 only. It computes them from 56 limb products in
+//! place of 108, by the arrangement of Nath and Sarkar, section 6. Lanes 0 and 1 take the
+//! high limbs of lanes 2 and 3, so that one squaring of eight limbs yields the low and the
+//! high square. They then take the sums of the low and the high limbs in reverse order, so that
+//! a product of the sums in column `j` of lanes 2 and 3 falls in column `14 - j` of lanes 0
+//! and 1.
+//!
 //! No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files
 //! carry an LGPL-3.0-or-later header.
 //!
@@ -66,6 +73,9 @@
 //!   bits in every limb overflow the multiplication. Their appendix A gives the output, "one
 //!   bit extra in the second and ninth limb". Debug assertions check the operands, and the
 //!   tests run the largest ones.
+//! - `sqr_second_pair` needs the same limbs as `sqr`. It computes the columns of `sqr` in
+//!   lanes 2 and 3, from the same limbs and the same sums of a low and a high limb, below
+//!   `2 * (2^29 + 2^5) = 2^30 + 2^6`, and so returns the same limbs there.
 //! - The second Karatsuba step multiplies sums of four limbs. A sum must fit the 32 bits
 //!   `vpmuludq` reads. Not sourced. Four limbs within the bound above add up to less than
 //!   `2^31 + 2^7`, and the tests compare with `arch_32` at that bound.
@@ -207,6 +217,17 @@ impl FieldElementX4 {
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
         Self(unsafe { sqr(&self.0) })
+    }
+
+    /// Returns `self * self` in lanes 2 and 3. Lanes 0 and 1 hold no value of use.
+    ///
+    /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
+    #[cfg(test)]
+    fn sqr_second_pair(&self) -> Self {
+        // SAFETY: `sqr_second_pair` needs AVX2 and nothing else. A `FieldElementX4` is built only
+        // from an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`,
+        // and only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { sqr_second_pair(&self.0) })
     }
 
     /// Returns `self^(2^n)` in every lane, for `n` of at least one.
@@ -461,6 +482,30 @@ fn column_sqr<const J: usize>(a: &Limbs, aa: &[Lanes; 8]) -> Column {
     ]
 }
 
+/// Returns column `J` of `a * a` in lanes 2 and 3, from `halves` of [`sqr_second_pair`] and
+/// the first eight columns of the square of its `sums`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn column_sqr_second_pair<const J: usize>(halves: &[Lanes; 8], sum_columns: &[Lanes; 8]) -> Column {
+    let low = dot_sqr(halves, 0, J);
+    let high = dot_sqr(halves, J + 1, 7);
+    // The mask 68 copies lanes 0 and 1 to lanes 2 and 3. Column `J + 8` of the sums lies in
+    // lanes 0 and 1 of column `6 - J`, and there is no column 15.
+    let upper = if J < 7 {
+        sum_columns[6 - J]
+    } else {
+        _mm256_setzero_si256()
+    };
+    [
+        [low, _mm256_permute4x64_epi64::<68>(low), sum_columns[J]],
+        [
+            high,
+            _mm256_permute4x64_epi64::<68>(high),
+            _mm256_permute4x64_epi64::<68>(upper),
+        ],
+    ]
+}
+
 /// Returns the limbs of a product from its columns.
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -528,6 +573,43 @@ fn sqr(a: &Limbs) -> Limbs {
         column_sqr::<5>(a, &aa),
         column_sqr::<6>(a, &aa),
         column_sqr::<7>(a, &aa),
+    ])
+}
+
+/// Returns `a * a` in lanes 2 and 3, for limbs below [`HEADROOM`] times [`REDUCED`], by the
+/// arrangement of Nath and Sarkar, section 6. Lanes 0 and 1 hold no value of use.
+#[target_feature(enable = "avx2")]
+fn sqr_second_pair(a: &Limbs) -> Limbs {
+    debug_assert!(is_below(a, HEADROOM * REDUCED));
+    let aa = fold(a);
+    let (mut halves, mut sums) = (aa, aa);
+    for i in 0..8 {
+        // The mask 238 copies lanes 2 and 3 to lanes 0 and 1, and the blend takes lanes 2 and 3
+        // of its second operand. The sums enter lanes 0 and 1 in reverse order.
+        let high = _mm256_permute4x64_epi64::<238>(a[1][i]);
+        halves[i] = _mm256_blend_epi32::<0xf0>(high, a[0][i]);
+        let reversed = _mm256_permute4x64_epi64::<238>(aa[7 - i]);
+        sums[i] = _mm256_blend_epi32::<0xf0>(reversed, aa[i]);
+    }
+    let sum_columns = [
+        dot_sqr(&sums, 0, 0),
+        dot_sqr(&sums, 0, 1),
+        dot_sqr(&sums, 0, 2),
+        dot_sqr(&sums, 0, 3),
+        dot_sqr(&sums, 0, 4),
+        dot_sqr(&sums, 0, 5),
+        dot_sqr(&sums, 0, 6),
+        dot_sqr(&sums, 0, 7),
+    ];
+    carry_columns(&[
+        column_sqr_second_pair::<0>(&halves, &sum_columns),
+        column_sqr_second_pair::<1>(&halves, &sum_columns),
+        column_sqr_second_pair::<2>(&halves, &sum_columns),
+        column_sqr_second_pair::<3>(&halves, &sum_columns),
+        column_sqr_second_pair::<4>(&halves, &sum_columns),
+        column_sqr_second_pair::<5>(&halves, &sum_columns),
+        column_sqr_second_pair::<6>(&halves, &sum_columns),
+        column_sqr_second_pair::<7>(&halves, &sum_columns),
     ])
 }
 
@@ -641,7 +723,7 @@ fn ladder_step(a: &Limbs, base: &Limbs) -> Limbs {
         }
     }
     // AA, BB + a24 * E, (DA + CB)^2, (DA - CB)^2: steps 12 to 15.
-    let squares = sqr(&h);
+    let squares = sqr_second_pair(&h);
     let w = _mm256_set_epi64x(0, 0, A24.into(), 0);
     let left = mulw_add(&h, w, &products, &squares);
     mul(&left, &factors)
