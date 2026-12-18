@@ -501,6 +501,75 @@ conditions:
 3. If the backend measures below 15% on the EPYC, try the dense packing (item 3) before
    giving up. That outcome is a decision for the user.
 
+### AVX2 X448 backend, measured on 2026-12-18
+
+The recommendation above is built in `f258ae4` to `e4ef010`. Raw output, the harness, the
+scripts and the machine code are in note 52. The M4 runs no AVX2 code, and only its portable
+ladder was measured.
+
+- **The backend.** `decaf_x448` matches on an enum that `Backend::detect` fills at run time: the
+  four-way ladder where `cpufeatures` finds AVX2, the portable ladder of libdecaf otherwise.
+  The four-way ladder is Algorithm 7 of Nath and Sarkar on the step of the sections above, with
+  the scalar conditioning and the final swap of the portable ladder. It converts `X2` and `Z2`
+  out of the four-way form and inverts with the Fermat chain of the portable ladder.
+- **The loop** calls `swap_pairs` and `ladder_step`, and `mul` stays one function, called twice
+  from the step (condition 2). The loop copies the 512 bytes of the state with `memcpy` after
+  each step. An in-place step, tried and discarded, moved the copy into the step.
+- **The read-out** of the four-way form compiled to `vextractps`, which BINSEC cannot interpret.
+  It now reads lanes of 64 bits and keeps their low halves outside the AVX2 code.
+- **Dead code.** The four-way addition, subtraction, full and repeated squaring, and the wrapper
+  of the multiplication compile only for the tests, since the ladder uses none of them. Their
+  benchmarks and the probes `field_x4_mul` and `field_x4_sqr` are gone. `mul` itself stays
+  covered by the probes of the step and of X448. Without `hazmat` and without the allowance of
+  the hazmat modules, `src/field/avx2.rs` has no dead code on x86-64.
+- **Tests:** 211 tests with limbs of 56 bits and 203 with limbs of 28 bits pass on both servers.
+  The RFC 7748 vectors, the iteration of 1,000 included, and every Wycheproof X448 vector run on
+  both backends. The four-way ladder equals the portable one on 25 pairs of edge inputs and on
+  64 random pairs. The workflow is unchanged. On its x86-64 runners the tests run both
+  backends, and they fail on a runner without AVX2. The branch has not run in CI.
+- **Faults:** 13 of 15 injected faults fail a test: wrong lanes, an inverted swap mask, dropped
+  terms and skipped iterations in the ladder, and two in the read-out. The other two cannot
+  change a result. One drops the final swap, which does nothing, since RFC 7748, section 5,
+  clears the two low bits of the scalar. The other makes the dispatch take the portable ladder
+  on AVX2, and `checkct-avx2` fails it as taking the fallback path.
+- **Constant time:** `checkct` 262 of 262 and `checkct-avx2` 54 of 54 secure. With AVX2 the X448
+  probes reach the four-way code and visit 1,296,145 instructions. Without it they take the
+  portable ladder, 1,883,479 instructions.
+
+**How the figures are taken.** As in the section above: 21 layouts and 6 starts of each, address
+randomisation on, the median in wall time with a 95% interval from a bootstrap over the layouts.
+The measured tree adds a public copy of the portable ladder, whose machine code equals that of
+`decaf_x448` at `6e69e12`. The machine code of `decaf_x448` in the measured tree equals that of
+`e4ef010` on both servers. The X448 shared secret is `decaf_x448`. `x448()` adds the check of the
+peer's point, which both paths share, so its gain is taken against the portable ladder plus that
+check.
+
+| | EPYC 7302P | Xeon 8358P |
+|---|---:|---:|
+| Load average | 0.25 to 1.08 | 8.54 to 16.63 |
+| Portable ladder, µs | 180.1 | 147.1 |
+| Four-way ladder, µs | 147.0 | 116.7 |
+| Gain, X448 shared secret | 18.3% (16.4% to 20.7%) | 20.7% (20.3% to 22.1%) |
+| Gain, `x448()` | 18.1% (16.3% to 20.1%) | 20.8% (20.3% to 22.2%) |
+| Instructions, portable and four-way | 1,881,603 and 1,293,067 | 1,881,603 and 1,293,518 |
+| Cycles, portable and four-way | 592,924 and 483,939 | 494,949 and 382,690 |
+
+- **Verdict:** the backend meets condition 3. It gains 18.3% on the X448 shared secret on the
+  EPYC by the median, and the whole interval lies above 15%. On the Xeon it gains 20.7%. Both lie
+  within the predictions of the section above (16.7% and 21.2% as measured, 20.0% and 24.0%
+  less the copy).
+- **Spread on the EPYC:** the four-way ladder takes 435,337 to 538,227 cycles over the 126 runs,
+  the portable ladder 588,304 to 599,788. The dependence on code placement found for the step
+  remains in the whole operation.
+- **The M4:** `decaf_x448` there inlines the portable ladder with a different register
+  allocation, 762 instructions against 771 at `6e69e12`. It takes 60.10 µs against 60.05 µs,
+  fastest of three alternating passes of the criterion benchmark, one layout each.
+- **Against hp-ecc-vec** in the first table, a C timing loop comparable to a few percent at
+  best: 147.0 against 153.6 µs on the EPYC, 116.7 against 94.9 µs on the Xeon.
+- **Not done:** the four-way Fermat chain, the binary GCD after the four-way ladder, a step
+  without the copy of the state, and the dense packing (item 3). Mutation testing is not set up
+  in this repository, and the injected faults stand in for it.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
