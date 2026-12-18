@@ -296,6 +296,79 @@ fastest of three passes, nanoseconds. The Xeon ran under a load average of 120 t
   binsec/binsec#61 reports two 256-bit forms as mislifted. AVX-512 is not decoded at all, so
   IFMA still needs another method.
 
+### AVX2 ladder step, measured on 2026-12-18
+
+The first item the gate left open is `ladder_step` in `src/field/avx2.rs` (`a044316`), probed in
+`6a6497c` and measured in `01de670`. Raw output, scripts and machine code are in note 51. The M4
+runs no AVX2 code and was not measured.
+
+- **The step** is Algorithm 8 of Nath and Sarkar, with `X2, Z2, X3, Z3` in the lanes and a base
+  of `0, 0, 1, x_1`: two four-way multiplications, a squaring of all four lanes, the constant
+  `(A + 2) / 4 = 39082` with `BB`, and two Hadamard transforms. It is one function with AVX2,
+  but `mul` and `sqr` remain calls from it: LLVM does not inline them, and `#[inline(always)]`
+  is an error with `#[target_feature]`. Its own code is about 600 instructions, so a step
+  executes about 2,400, against about 4,000 for the loop body of the scalar ladder.
+- **Tests:** the step equals the scalar step on random and boundary states, and 448 steps equal
+  `decaf_x448`. All 15 injected faults (wrong lane, operand order, dropped carry, wrong
+  constant) fail a test.
+- **Constant time:** `checkct` 264 of 264 and `checkct-avx2` 56 of 56 secure. The new probe
+  reaches `ladder_step` and `mul`. Its first form was `unknown`: BINSEC rejects
+  `vbroadcastf128`, `vblendps` and `vpermpd`, the forms LLVM gives a lane move whose value only
+  passes through memory. Each lane move now shares a loop with an integer addition. That is a
+  property of the compilers used here, so the backend must check it with each compiler.
+- **The scalar step** has no function of its own. A copy of the loop body in the benchmark crate
+  makes 9 calls that `decaf_x448` inlines, so it is discarded. The scalar iteration below is the
+  shared secret less the Fermat chain and one multiplication, over 448. About 700 instructions
+  outside the loop are not measured.
+
+Fastest of three passes, binary of `01de670`, nanoseconds unless marked:
+
+| | EPYC run 2 | EPYC run 3 | Xeon run 2 | Xeon run 3 |
+|---|---:|---:|---:|---:|
+| Load average | 1.06 to 2.13 | 1.05 to 2.92 | 7.63 to 43.85 | 26.54 to 104.01 |
+| X448 shared secret, µs | 180.39 | 180.09 | 149.34 | 149.06 |
+| Fermat chain, µs | 12.82 | 12.84 | 10.60 | 10.81 |
+| Scalar iteration, derived | 373.9 | 373.2 | 309.6 | 308.5 |
+| Four-way step | 305.8 | 284.2 | 241.1 | 242.5 |
+| Four-way swap and step | 342.2 | 325.3 | 255.4 | 255.1 |
+| Copy of a four-way value | 19.6 | 19.6 | 13.5 | 14.3 |
+
+The prediction replaces the 448 scalar iterations by four-way swaps and steps, once as measured
+and once less the copy the benchmark adds to each call:
+
+| X448 shared secret | EPYC run 2 | EPYC run 3 | Xeon run 2 | Xeon run 3 |
+|---|---:|---:|---:|---:|
+| As measured | 166.2 µs, 7.9% | 158.6 µs, 11.9% | 125.1 µs, 16.3% | 125.1 µs, 16.1% |
+| Less the copy | 157.4 µs, 12.7% | 149.8 µs, 16.8% | 119.0 µs, 20.3% | 118.7 µs, 20.3% |
+
+- **Verdict:** X448 passes the gate of 15% on the Xeon at both ends in both runs. On the EPYC it
+  fails as measured in both runs, and passes less the copy in one. The step as built does not
+  pass the gate on the EPYC.
+- **Code layout on the EPYC:** a binary of `e93a5be`, with the same library code and other
+  benchmarks, measured the four-way swap and step at 301.3 and 301.9 ns in two runs, a
+  prediction of 18% to 23% with the Fermat chain of `01de670`. It also takes 83.5 ns for the
+  one-call squaring, against 64.5 ns in `01de670`, in every pass. Within one binary the step
+  spreads by 4% to 12% between passes. As in the open question from A1, a difference of this
+  size can come from code placement alone.
+- **Counters on the EPYC** (`perf stat`, user space, 5 s each, 3.29 GHz): the four-way swap and
+  step runs at 2.63 instructions per cycle in `01de670` and 2.87 in `e93a5be`, the step alone at
+  2.94 and 2.81. The four-way multiplication runs at 3.43 and the X448 shared secret at 3.16 in
+  both binaries.
+- **Against the gate's estimate** of 126 to 151 µs on the EPYC and 96 to 117 µs on the Xeon:
+  the scalar iteration is below 5 M + 4 S of the one-call figures (374 against 391 ns, 310
+  against 339 ns), and the four-way step costs 62 to 83 ns (EPYC) and 69 ns (Xeon) more
+  than its two multiplications and its squaring by their one-call figures.
+- **Item 2, a multiplication with fewer moves,** was left, because the step predicts less than
+  15% on the EPYC. A reading made before the measurement found no reviewable change. The
+  multiplication has 659 instructions on the servers' compilers, with 144 `vpmuludq`, 96 stores
+  to the stack and 223 stack accesses in all. hp-ecc-vec's product of the same design, built by
+  clang 19 for the EPYC, has 801 instructions and 243 stack accesses, and 120 when clang may
+  use the 32 registers of AVX-512VL on the Xeon. Three orders that sum the columns as in
+  equation (14) of Nath and Sarkar need 181 to 194 stack accesses against 173 for the present
+  code (rustc 1.100.0).
+- **Not tried:** the squaring of two lanes of Nath and Sarkar (56 `vpmuludq` in place of 108),
+  their dense packing for the transforms, and `mul` and `sqr` inlined into the step.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
