@@ -97,7 +97,7 @@ mod tests;
 
 use core::arch::x86_64::{
     __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_blend_epi32,
-    _mm256_extract_epi32, _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64,
+    _mm256_extract_epi64, _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64,
     _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_shuffle_epi32,
     _mm256_srli_epi64, _mm256_sub_epi32, _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
 };
@@ -161,11 +161,16 @@ impl FieldElementX4 {
     }
 
     /// Returns the limbs of 28 bits of the four elements.
+    #[allow(
+        clippy::cast_possible_truncation,
+        reason = "a limb is the low 32 bits of its lane"
+    )]
     fn limbs(&self) -> [Limbs28; 4] {
         // SAFETY: `store` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
-        unsafe { store(&self.0) }
+        let lanes = unsafe { store(&self.0) };
+        lanes.map(|lane| lane.map(|limb| limb as u32))
     }
 
     /// Returns the four elements.
@@ -317,14 +322,15 @@ fn load(limbs: &[Limbs28; 4]) -> Limbs {
 }
 
 #[target_feature(enable = "avx2")]
-fn store(a: &Limbs) -> [Limbs28; 4] {
+fn store(a: &Limbs) -> [[u64; 16]; 4] {
+    // LLVM reads a lane of 32 bits out with `vextractps`, and BINSEC rejects that instruction.
     let mut out = [[0; 16]; 4];
     for i in 0..16 {
         let limb = a[i / 8][i % 8];
-        out[0][i] = _mm256_extract_epi32::<0>(limb).cast_unsigned();
-        out[1][i] = _mm256_extract_epi32::<2>(limb).cast_unsigned();
-        out[2][i] = _mm256_extract_epi32::<4>(limb).cast_unsigned();
-        out[3][i] = _mm256_extract_epi32::<6>(limb).cast_unsigned();
+        out[0][i] = _mm256_extract_epi64::<0>(limb).cast_unsigned();
+        out[1][i] = _mm256_extract_epi64::<1>(limb).cast_unsigned();
+        out[2][i] = _mm256_extract_epi64::<2>(limb).cast_unsigned();
+        out[3][i] = _mm256_extract_epi64::<3>(limb).cast_unsigned();
     }
     out
 }
