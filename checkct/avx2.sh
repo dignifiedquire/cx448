@@ -4,8 +4,8 @@
 # cargo-checkct models `cpuid` as a processor without optional features, so its probes never
 # enter code that run-time detection selects. This script puts checkct/cpuid-avx2.binsec in
 # place of that model, in a copy of each script cargo-checkct wrote, and runs BINSEC with the
-# arguments of cargo-checkct. The probes of the four-way field must reach `field::avx2::load`,
-# so that a model detection rejects cannot pass them on the fallback path.
+# arguments of cargo-checkct. The probes of the four-way field and of the X448 ladder must reach
+# `field::avx2::load`, so that a model detection rejects cannot pass them on the fallback path.
 #
 # Usage: checkct/avx2.sh <timeout in seconds> <checks>, after `cargo make checkct`.
 set -eu
@@ -37,7 +37,10 @@ for script in "$dir"/driver.*.binsec; do
     out=${script%.binsec}.avx2.binsec
     log=${script%.binsec}.avx2.log
     reach=
-    case $name in field_x4_*) reach=$load; vector=$((vector + 1)) ;; esac
+    case $name in
+        field_x4_*) reach=$load; vector=$((vector + 1)) ;;
+        x448 | x448_base) reach=$load ;;
+    esac
 
     # Replace the model of cargo-checkct, which must occur exactly once.
     awk -v model="$model" -v reach="$reach" '
