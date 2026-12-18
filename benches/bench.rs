@@ -59,6 +59,14 @@ fn field(c: &mut Criterion) {
             x
         });
     });
+    group.bench_function("invert, Fermat chain", |bench| {
+        let mut x = a;
+        bench.iter(|| {
+            let y = black_box(x);
+            x = y.sqr().isr().root.sqr().mul(&y);
+            x
+        });
+    });
     group.finish();
 }
 
@@ -151,6 +159,25 @@ fn field_x4(c: &mut Criterion) {
         bench.iter(|| {
             bit ^= 1;
             x.cond_swap_pairs(Choice::from(black_box(bit)));
+            x
+        });
+    });
+    let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
+    let base = FieldElementX4::new(&[zero, zero, one, b[3]], avx2);
+    group.bench_function("ladder step, four-way", |bench| {
+        let mut x = a4;
+        bench.iter(|| {
+            x = black_box(x).ladder_step(&base);
+            x
+        });
+    });
+    group.bench_function("swap and ladder step, four-way", |bench| {
+        let mut x = a4;
+        let mut bit = 0;
+        bench.iter(|| {
+            bit ^= 1;
+            x.cond_swap_pairs(Choice::from(black_box(bit)));
+            x = black_box(x).ladder_step(&base);
             x
         });
     });
