@@ -1,0 +1,40 @@
+# A processor with AVX2 and without AVX-512, for `checkct/avx2.sh`.
+#
+# The values are the ones cpufeatures 0.3.2 (src/x86.rs) checks for `avx2`:
+# - leaf 0: a highest leaf of at least 7 (lines 60 and 66)
+# - leaf 1, ecx: SSE3, SSSE3, SSE4.1, SSE4.2 and AVX, bits 0, 9, 19, 20 and 28 (line 198)
+#   and XSAVE and OSXSAVE, bits 26 and 27 (lines 160 and 202)
+# - leaf 1, edx: SSE and SSE2, bits 25 and 26 (line 199)
+# - leaf 7, ebx: AVX2, bit 5 (line 254)
+# - XCR0: the SSE and AVX state, bits 1 and 2 (lines 164 and 212)
+replace opcode 0f a2 by
+    if eax = 0 then
+        rax := 7
+        rbx := 0
+        rcx := 0
+        rdx := 0
+    else
+        if eax = 1 then
+            rax := 0
+            rbx := 0
+            rcx := 0x1c180201
+            rdx := 0x6000000
+        else
+            if eax = 7 then
+                rax := 0
+                rbx := 0x20
+                rcx := 0
+                rdx := 0
+            else
+                rax := 0
+                rbx := 0
+                rcx := 0
+                rdx := 0
+            end
+        end
+    end
+end
+replace opcode 0f 01 d0 by
+    rax := 6
+    rdx := 0
+end

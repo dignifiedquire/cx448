@@ -237,8 +237,8 @@ jobs:
           tool: cargo-make,cargo-hack
       - run: cargo make no-std
 
-  # The analysis of `cargo make checkct`, with the same arguments. The action brings
-  # cargo-checkct and BINSEC.
+  # The analysis of `cargo make checkct`, with the same arguments, then `cargo make
+  # checkct-avx2`. The action brings cargo-checkct and BINSEC.
   checkct:
     runs-on: ubuntu-latest
     steps:
@@ -252,3 +252,7 @@ jobs:
           # Several analyses at once exceed the memory of a hosted runner.
           jobs: 1
           checks: control-flow,memory-access,dividend,divisor
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make
+      - run: cargo make checkct-avx2
