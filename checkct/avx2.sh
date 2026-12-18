@@ -22,6 +22,9 @@ driver=$dir/driver
 load=$(nm "$driver" | awk '/5field4avx24load$/ { print $3 }')
 [ "$(printf '%s\n' "$load" | grep -c .)" -eq 1 ] || { echo "field::avx2::load not found once in $driver" >&2; exit 1; }
 
+# The probes the driver defines. A reused target directory also holds scripts of removed probes.
+names=$(nm "$driver" | sed -n 's/.*___checkct_entrypoint_descriptor__\(.*\)$/\1/p')
+
 failed=0
 probes=0
 vector=0
@@ -29,6 +32,7 @@ for script in "$dir"/driver.*.binsec; do
     case $script in *.avx2.binsec) continue ;; esac
     name=${script##*/driver.driver__driver__}
     name=${name%.binsec}
+    printf '%s\n' "$names" | grep -qx "$name" || continue
     out=${script%.binsec}.avx2.binsec
     log=${script%.binsec}.avx2.log
     reach=
@@ -71,5 +75,6 @@ for script in "$dir"/driver.*.binsec; do
 done
 
 [ "$vector" -gt 0 ] || { echo "no probe of the four-way field" >&2; exit 1; }
+[ "$probes" -eq "$(printf '%s\n' "$names" | grep -c .)" ] || { echo "a probe of the driver has no script in $dir" >&2; exit 1; }
 echo "$((probes - failed)) of $probes probes secure with AVX2"
 [ "$failed" -eq 0 ]
