@@ -21,6 +21,8 @@ use core::{array, fmt, hint};
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
+#[cfg(target_arch = "x86_64")]
+use crate::field::avx2::{Avx2, FieldElementX4};
 use crate::{
     field::{FieldElement, InverseSquareRoot, SER_BYTES},
     scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word, lattice},
@@ -1592,9 +1594,85 @@ impl zeroize::Zeroize for PNiels {
     }
 }
 
+/// The arithmetic an X448 ladder runs on, chosen at run time.
+#[derive(Clone, Copy, Debug)]
+enum Backend {
+    /// Four field elements side by side in AVX2 registers.
+    #[cfg(target_arch = "x86_64")]
+    Avx2(Avx2),
+    /// The field of this build, one element at a time.
+    Portable,
+}
+
+impl Backend {
+    /// Returns the fastest backend the processor supports.
+    fn detect() -> Self {
+        #[cfg(target_arch = "x86_64")]
+        if let Some(avx2) = Avx2::detect() {
+            return Self::Avx2(avx2);
+        }
+        Self::Portable
+    }
+}
+
 /// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
 /// it is nonzero.
 pub fn decaf_x448(
+    base: &XCoordinate,
+    scalar: &XPrivateKey,
+) -> CtOption<XCoordinate> {
+    match Backend::detect() {
+        #[cfg(target_arch = "x86_64")]
+        Backend::Avx2(avx2) => decaf_x448_avx2(base, scalar, avx2),
+        Backend::Portable => decaf_x448_portable(base, scalar),
+    }
+}
+
+/// Returns [`decaf_x448`] by the four-way ladder of Nath and Sarkar, "Efficient 4-way
+/// vectorizations of the Montgomery ladder" (ePrint 2020/378), Algorithm 7.
+#[cfg(target_arch = "x86_64")]
+fn decaf_x448_avx2(
+    base: &XCoordinate,
+    scalar: &XPrivateKey,
+    avx2: Avx2,
+) -> CtOption<XCoordinate> {
+    let mut x1 = FieldElement::deserialize_reduce(&base.0);
+    let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
+    let mut ladder_base = FieldElementX4::new(&[zero, zero, one, x1], avx2);
+    let mut state = FieldElementX4::new(&[one, zero, x1, one], avx2);
+
+    let mut swap = Choice::from(0);
+
+    for t in (0..X_PRIVATE_BITS).rev() {
+        let mut sb = scalar.0[t / 8];
+
+        // Scalar conditioning
+        if t / 8 == 0 {
+            sb &= COFACTOR.wrapping_neg();
+        } else if t == X_PRIVATE_BITS - 1 {
+            sb = 0xff;
+        }
+
+        let k_t = Choice::from((sb >> (t % 8)) & 1);
+
+        state.cond_swap_pairs(swap ^ k_t);
+        swap = k_t;
+        state = state.ladder_step(&ladder_base);
+    }
+
+    state.cond_swap_pairs(swap);
+    let [mut x2, mut z2, mut x3, mut z3] = state.elements();
+    z2 = z2.invert_fermat();
+    x1 = x2.mul(&z2);
+    let out = XCoordinate(x1.serialize());
+    let nz = !x1.eq(&FieldElement::ZERO);
+
+    decaf_bzero!(x1, x2, z2, x3, z3, ladder_base, state);
+    CtOption::new(out, nz)
+}
+
+/// Returns [`decaf_x448`] by the ladder of libdecaf, one field element at a time.
+fn decaf_x448_portable(
     base: &XCoordinate,
     scalar: &XPrivateKey,
 ) -> CtOption<XCoordinate> {

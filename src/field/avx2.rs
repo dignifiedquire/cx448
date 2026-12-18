@@ -1,4 +1,4 @@
-//! Four field elements side by side in AVX2 registers, a prototype of a vector backend.
+//! Four field elements side by side in AVX2 registers, the vector backend of the X448 ladder.
 //!
 //! # Limbs
 //!
@@ -264,6 +264,13 @@ impl FieldElementX4 {
         // an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
         Self(unsafe { ladder_step(&self.0, &base.0) })
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for FieldElementX4 {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
     }
 }
 

@@ -43,6 +43,9 @@ NOTES = {
     "base_double_scalarmul_eq_non_secret": "none. It replaces `base_double_scalarmul_non_secret`, "
                                            "{@base_double_scalarmul_non_secret}, and `point_eq` in the "
                                            "verification, with the scalars of `src/scalar/lattice.rs`",
+    "decaf_x448_portable": "`decaf_x448`, {@decaf_x448}",
+    "decaf_x448_avx2": "none. On processors with AVX2 it replaces `decaf_x448`, {@decaf_x448}, with "
+                       "the four-way ladder of Nath and Sarkar on `src/field/avx2.rs`",
     "add_nr": "`gf_add_nr`, a macro for `gf_add_RAW`, {@src/include/field.h@define gf_add_nr}",
     "add_raw": RAW,
     "sub_raw": RAW,
