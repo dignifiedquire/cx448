@@ -18,8 +18,9 @@ driver=$dir/driver
 
 [ -f "$driver" ] || { echo "no x86-64 driver in $dir: run cargo make checkct first" >&2; exit 1; }
 
-# `load` enables AVX2 and its callers do not, so it is never inlined into them.
-load=$(nm "$driver" | awk '/5field4avx24load$/ { print $3 }')
+# `load` enables AVX2 and its callers do not, so it is never inlined into them. A call from
+# another codegen unit adds the suffix LLVM gives a promoted local symbol.
+load=$(nm "$driver" | awk '/5field4avx24load(\.llvm\.[0-9]+)?$/ { print $3 }')
 [ "$(printf '%s\n' "$load" | grep -c .)" -eq 1 ] || { echo "field::avx2::load not found once in $driver" >&2; exit 1; }
 
 # The probes the driver defines. A reused target directory also holds scripts of removed probes.
