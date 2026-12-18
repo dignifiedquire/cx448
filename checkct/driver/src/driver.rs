@@ -125,15 +125,6 @@ probe!(
 
 #[cfg(target_arch = "x86_64")]
 probe!(
-    field_x4_mul,
-    secret_field_elements()
-        .zip(secret_field_elements())
-        .map(|(a, b)| a.mul(&b))
-);
-#[cfg(target_arch = "x86_64")]
-probe!(field_x4_sqr, secret_field_elements().map(|a| a.sqr()));
-#[cfg(target_arch = "x86_64")]
-probe!(
     field_x4_ladder_step,
     secret_field_elements()
         .zip(secret_ladder_base())

@@ -81,7 +81,7 @@ fn field_x4(c: &mut Criterion) {
     };
     let a = [30, 31, 32, 33].map(|seed| FieldElement::deserialize_reduce(&bytes(seed)));
     let b = [40, 41, 42, 43].map(|seed| FieldElement::deserialize_reduce(&bytes(seed)));
-    let (a4, b4) = (FieldElementX4::new(&a, avx2), FieldElementX4::new(&b, avx2));
+    let a4 = FieldElementX4::new(&a, avx2);
     let mut group = c.benchmark_group("field x4");
     group.bench_function("copy, four-way", |bench| {
         let mut x = a4;
@@ -94,62 +94,6 @@ fn field_x4(c: &mut Criterion) {
         let mut x = a;
         bench.iter(|| {
             x = array::from_fn(|k| black_box(x[k]));
-            x
-        });
-    });
-    group.bench_function("mul, four-way", |bench| {
-        let mut x = a4;
-        bench.iter(|| {
-            x = black_box(x).mul(&b4);
-            x
-        });
-    });
-    group.bench_function("mul, four scalar", |bench| {
-        let mut x = a;
-        bench.iter(|| {
-            x = array::from_fn(|k| black_box(x[k]).mul(&b[k]));
-            x
-        });
-    });
-    group.bench_function("sqr, four-way", |bench| {
-        let mut x = a4;
-        bench.iter(|| {
-            x = black_box(x).sqr();
-            x
-        });
-    });
-    group.bench_function("sqr, four scalar", |bench| {
-        let mut x = a;
-        bench.iter(|| {
-            x = array::from_fn(|k| black_box(x[k]).sqr());
-            x
-        });
-    });
-    group.bench_function("sqrn 100, four-way", |bench| {
-        let mut x = a4;
-        bench.iter(|| {
-            x = black_box(x).sqrn(100);
-            x
-        });
-    });
-    group.bench_function("sqrn 100, four scalar", |bench| {
-        let mut x = a;
-        bench.iter(|| {
-            x = array::from_fn(|k| black_box(x[k]).sqrn(100));
-            x
-        });
-    });
-    group.bench_function("add_nr and sub_nr, four-way", |bench| {
-        let mut x = a4;
-        bench.iter(|| {
-            x = black_box(x).add_nr(&b4).sub_nr(&a4);
-            x
-        });
-    });
-    group.bench_function("add_nr and sub_nr, four scalar", |bench| {
-        let mut x = a;
-        bench.iter(|| {
-            x = array::from_fn(|k| black_box(x[k]).add_nr(&b[k]).sub_nr(&a[k]));
             x
         });
     });

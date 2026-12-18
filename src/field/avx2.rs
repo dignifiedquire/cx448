@@ -95,11 +95,13 @@
 #[cfg(test)]
 mod tests;
 
+#[cfg(test)]
+use core::arch::x86_64::_mm256_sub_epi32;
 use core::arch::x86_64::{
     __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_blend_epi32,
     _mm256_extract_epi64, _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64,
     _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_shuffle_epi32,
-    _mm256_srli_epi64, _mm256_sub_epi32, _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
+    _mm256_srli_epi64, _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
 };
 
 use subtle::{Choice, ConditionallySelectable};
@@ -179,7 +181,8 @@ impl FieldElementX4 {
     }
 
     /// Returns `self + b` in every lane, without reducing.
-    pub fn add_nr(&self, b: &Self) -> Self {
+    #[cfg(test)]
+    fn add_nr(&self, b: &Self) -> Self {
         // SAFETY: `add_raw` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
@@ -189,7 +192,8 @@ impl FieldElementX4 {
     /// Returns `self - b` in every lane, with reduced limbs.
     ///
     /// The limbs of `b` must be at most `2^29 - 4`, as those of a product are.
-    pub fn sub_nr(&self, b: &Self) -> Self {
+    #[cfg(test)]
+    fn sub_nr(&self, b: &Self) -> Self {
         // SAFETY: `sub_nr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
@@ -207,7 +211,8 @@ impl FieldElementX4 {
     /// Returns `self * b` in every lane.
     ///
     /// The limbs of both must be below `2^29 + 2^5`, twice the bound on a reduced limb.
-    pub fn mul(&self, b: &Self) -> Self {
+    #[cfg(test)]
+    fn mul(&self, b: &Self) -> Self {
         // SAFETY: `mul` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
@@ -217,7 +222,8 @@ impl FieldElementX4 {
     /// Returns `self * self` in every lane.
     ///
     /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
-    pub fn sqr(&self) -> Self {
+    #[cfg(test)]
+    fn sqr(&self) -> Self {
         // SAFETY: `sqr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
@@ -238,7 +244,8 @@ impl FieldElementX4 {
     /// Returns `self^(2^n)` in every lane, for `n` of at least one.
     ///
     /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
-    pub fn sqrn(&self, n: u32) -> Self {
+    #[cfg(test)]
+    fn sqrn(&self, n: u32) -> Self {
         // SAFETY: `sqrn` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
@@ -355,6 +362,7 @@ fn is_below(a: &Limbs, bound: u32) -> bool {
 }
 
 /// Returns `a + b` without carrying.
+#[cfg(test)]
 #[target_feature(enable = "avx2")]
 #[inline]
 fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
@@ -366,6 +374,7 @@ fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
 }
 
 /// Returns `a - b + 2p` with reduced limbs, for limbs of `b` of at most `2^29 - 4`.
+#[cfg(test)]
 #[target_feature(enable = "avx2")]
 #[inline]
 fn sub_nr(a: &Limbs, b: &Limbs) -> Limbs {
@@ -478,6 +487,7 @@ type Column = [[Lanes; 3]; 2];
 
 /// Returns column `J` of `a * a`, from the limbs and their fold. `J` is a constant, so that
 /// the loops have constant bounds.
+#[cfg(test)]
 #[target_feature(enable = "avx2")]
 #[inline]
 fn column_sqr<const J: usize>(a: &Limbs, aa: &[Lanes; 8]) -> Column {
@@ -573,6 +583,7 @@ fn mul(a: &Limbs, b: &Limbs) -> Limbs {
 }
 
 /// Returns `a * a`, for limbs below [`HEADROOM`] times [`REDUCED`].
+#[cfg(test)]
 #[target_feature(enable = "avx2")]
 fn sqr(a: &Limbs) -> Limbs {
     debug_assert!(is_below(a, HEADROOM * REDUCED));
@@ -627,6 +638,7 @@ fn sqr_second_pair(a: &Limbs) -> Limbs {
 }
 
 /// Returns `a^(2^n)`, for `n` of at least one and limbs below [`HEADROOM`] times [`REDUCED`].
+#[cfg(test)]
 #[target_feature(enable = "avx2")]
 fn sqrn(a: &Limbs, n: u32) -> Limbs {
     debug_assert!(n > 0);
