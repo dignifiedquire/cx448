@@ -34,6 +34,14 @@
 //! computes its columns from 108 limb products, as equation (9) and section 6 of Nath and
 //! Sarkar do.
 //!
+//! The ladder step is Algorithm 8 of Nath and Sarkar, the form of their Algorithm 1 for
+//! registers. It takes two Hadamard transforms (their Algorithms 5 and 6), two
+//! multiplications, a squaring and a multiplication by `(A + 2) / 4` (section 3). Their
+//! transforms act on two limbs in a lane of 64 bits. Here they act on one, and the weak
+//! reduction of libdecaf takes the place of their shorter chain. The multiplication by the
+//! constant adds the products of their step 13 before it carries. Its chain is their `Reduce2`
+//! and the one of `gf_mulw_unsigned` of libdecaf (`arch_32/f_impl.c`).
+//!
 //! No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files
 //! carry an LGPL-3.0-or-later header.
 //!
@@ -61,6 +69,13 @@
 //! - The second Karatsuba step multiplies sums of four limbs. A sum must fit the 32 bits
 //!   `vpmuludq` reads. Not sourced. Four limbs within the bound above add up to less than
 //!   `2^31 + 2^7`, and the tests compare with `arch_32` at that bound.
+//! - `ladder_step` needs limbs of at most `2^29 - 4` in its state, as the subtrahend of
+//!   `sub_nr`, since each Hadamard transform subtracts lanes of its input. It returns a
+//!   product. A transform adds two such limbs, or one and `2p`, below `2^30`, and reduces.
+//!   The constant multiplies a reduced limb and adds a product: below
+//!   `2^29 + 2^16 * (2^28 + 2^4) < 2^45`, so that a carry is at most `2^17`, and the chain
+//!   leaves limbs of at most `2^28`. Every operand of a multiplication is therefore reduced, a
+//!   product, or the base. Not sourced. Debug assertions and the tests check it.
 //!
 //! The tests compare every limb of every lane with `arch_32`, and every value with the scalar
 //! backend of the build. One test sets every limb of both operands to the bound. That it
@@ -71,10 +86,10 @@
 mod tests;
 
 use core::arch::x86_64::{
-    __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_extract_epi32,
-    _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64, _mm256_set_epi64x,
-    _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_srli_epi64, _mm256_sub_epi32,
-    _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
+    __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_blend_epi32,
+    _mm256_extract_epi32, _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64,
+    _mm256_set_epi64x, _mm256_set1_epi64x, _mm256_setzero_si256, _mm256_shuffle_epi32,
+    _mm256_srli_epi64, _mm256_sub_epi32, _mm256_sub_epi64, _mm256_testz_si256, _mm256_xor_si256,
 };
 
 use subtle::{Choice, ConditionallySelectable};
@@ -91,6 +106,9 @@ const REDUCED: u32 = (1 << 28) + (1 << 4);
 
 /// Unreduced additions an operand of [`mul`] tolerates, `GF_HEADROOM` of libdecaf's `arch_32`.
 const HEADROOM: u32 = 2;
+
+/// The constant `(A + 2) / 4` of the ladder step of Nath and Sarkar, for `A = 156326`.
+const A24: u32 = (156_326 + 2) / 4;
 
 /// A limb of four elements, each in the low 32 bits of a lane of 64 bits.
 type Lanes = __m256i;
@@ -208,6 +226,18 @@ impl FieldElementX4 {
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
         unsafe { swap_pairs(&mut self.0, mask) };
+    }
+
+    /// Returns the next state of the Montgomery ladder, for `X2, Z2, X3, Z3` in lanes 0 to 3.
+    ///
+    /// `base` holds 0, 0, 1 and `x_1` of RFC 7748 in lanes 0 to 3, as in Algorithm 7 of Nath and
+    /// Sarkar. The limbs of `self` must be at most `2^29 - 4`, as those of a product are, and
+    /// those of `base` below `2^29 + 2^5`.
+    pub fn ladder_step(&self, base: &Self) -> Self {
+        // SAFETY: `ladder_step` needs AVX2 and nothing else. A `FieldElementX4` is built only from
+        // an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
+        // only after it found AVX2 in the processor and the operating system.
+        Self(unsafe { ladder_step(&self.0, &base.0) })
     }
 }
 
@@ -525,4 +555,94 @@ fn swap_pairs(a: &mut Limbs, mask: u64) {
         let both = _mm256_and_si256(_mm256_xor_si256(limb, other), mask);
         a[i / 8][i % 8] = _mm256_xor_si256(limb, both);
     }
+}
+
+/// Returns `x + y` in each lane of a pair, or `x - y + 2p` where `negate` holds `2^32 - 1`,
+/// without reducing, and the same with lanes 0 and 1 copied to lanes 2 and 3. `x` is the first
+/// lane of the pair masked by `keep`, and `y` the second.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn hadamard(a: &Limbs, keep: Lanes, negate: Lanes) -> [Limbs; 2] {
+    let co1 = 2 * MASK;
+    let co2 = co1 - 2;
+    debug_assert!(is_below(a, co2 + 1));
+    let bias = [co1, co2].map(|co| _mm256_and_si256(splat(co + 1), negate));
+    let mut c = [[[_mm256_setzero_si256(); 8]; 2]; 2];
+    for (k, half) in a.iter().enumerate() {
+        for (j, limb) in half.iter().enumerate() {
+            // Algorithms 5 and 6 of Nath and Sarkar: `(2^32 - 1 - y) + (2p + 1)` is `2p - y`
+            // modulo `2^32`. The masks 68 and 238 copy the first and the second lane of a pair.
+            let x = _mm256_and_si256(_mm256_shuffle_epi32::<68>(*limb), keep);
+            let y = _mm256_xor_si256(_mm256_shuffle_epi32::<238>(*limb), negate);
+            let bias = bias[usize::from(k == 1 && j == 0)];
+            c[0][k][j] = _mm256_add_epi32(x, _mm256_add_epi32(y, bias));
+            c[1][k][j] = _mm256_permute4x64_epi64::<68>(c[0][k][j]);
+        }
+    }
+    c
+}
+
+/// Returns `a * w + b` in lanes 0 and 1 and `a * w + d` in lanes 2 and 3, with limbs of at
+/// most `2^28`, for lanes of `w` below `2^16`, reduced limbs of `a` and limbs of `b` and `d` of
+/// at most `2^29 - 4`.
+#[target_feature(enable = "avx2")]
+#[inline]
+fn mulw_add(a: &Limbs, w: Lanes, b: &Limbs, d: &Limbs) -> Limbs {
+    debug_assert!(is_below(a, REDUCED) && is_below(b, 2 * MASK - 1) && is_below(d, 2 * MASK - 1));
+    let mask = splat(MASK);
+    let mut c = [[_mm256_setzero_si256(); 8]; 2];
+    let (mut accum0, mut accum8) = (_mm256_setzero_si256(), _mm256_setzero_si256());
+    for i in 0..8 {
+        let low = _mm256_blend_epi32::<0xf0>(b[0][i], d[0][i]);
+        let high = _mm256_blend_epi32::<0xf0>(b[1][i], d[1][i]);
+        accum0 = _mm256_add_epi64(accum0, _mm256_add_epi64(_mm256_mul_epu32(w, a[0][i]), low));
+        accum8 = _mm256_add_epi64(accum8, _mm256_add_epi64(_mm256_mul_epu32(w, a[1][i]), high));
+        c[0][i] = _mm256_and_si256(accum0, mask);
+        accum0 = _mm256_srli_epi64::<28>(accum0);
+        c[1][i] = _mm256_and_si256(accum8, mask);
+        accum8 = _mm256_srli_epi64::<28>(accum8);
+    }
+
+    accum0 = _mm256_add_epi64(accum0, _mm256_add_epi64(accum8, c[1][0]));
+    c[1][0] = _mm256_and_si256(accum0, mask);
+    c[1][1] = _mm256_add_epi64(c[1][1], _mm256_srli_epi64::<28>(accum0));
+
+    accum8 = _mm256_add_epi64(accum8, c[0][0]);
+    c[0][0] = _mm256_and_si256(accum8, mask);
+    c[0][1] = _mm256_add_epi64(c[0][1], _mm256_srli_epi64::<28>(accum8));
+    debug_assert!(is_below(&c, (1 << 28) + 1));
+    c
+}
+
+/// Returns the state after a step of the ladder, by Algorithm 8 of Nath and Sarkar.
+#[target_feature(enable = "avx2")]
+fn ladder_step(a: &Limbs, base: &Limbs) -> Limbs {
+    debug_assert!(store(base).iter().take(2).flatten().all(|limb| *limb == 0));
+    // BINSEC rejects `vblendps` and `vpermpd`. LLVM emits them for a lane move unless an integer
+    // addition in the same loop takes or makes its value. So the copy of step 4 follows the addition
+    // of step 2, the blend of step 15 sits in the addition of step 13, and step 9 is an addition.
+    let low = i64::from(u32::MAX);
+    // A, B, D, C of RFC 7748, section 5, and A, B, A, B: steps 2 to 5.
+    let [sums, copies] = hadamard(a, _mm256_set1_epi64x(-1), _mm256_set_epi64x(0, low, low, 0));
+    let abdc = weak_reduce(&sums);
+    let abab = weak_reduce(&copies);
+    // AA, BB, DA, CB, and BB, E, DA + CB, DA - CB: steps 6 to 8.
+    let products = mul(&abdc, &abab);
+    let keep = _mm256_set_epi64x(-1, -1, -1, 0);
+    let negate = _mm256_set_epi64x(low, 0, low, 0);
+    let [sums, _] = hadamard(&products, keep, negate);
+    let h = weak_reduce(&sums);
+    // BB, E, 1, x_1: steps 9 to 11.
+    let keep = _mm256_set_epi64x(0, 0, -1, -1);
+    let mut factors = [[_mm256_setzero_si256(); 8]; 2];
+    for (k, half) in h.iter().enumerate() {
+        for (j, limb) in half.iter().enumerate() {
+            factors[k][j] = _mm256_add_epi32(_mm256_and_si256(*limb, keep), base[k][j]);
+        }
+    }
+    // AA, BB + a24 * E, (DA + CB)^2, (DA - CB)^2: steps 12 to 15.
+    let squares = sqr(&h);
+    let w = _mm256_set_epi64x(0, 0, A24.into(), 0);
+    let left = mulw_add(&h, w, &products, &squares);
+    mul(&left, &factors)
 }

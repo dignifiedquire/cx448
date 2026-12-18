@@ -7,6 +7,7 @@ use super::{
     super::{FieldElement, arch_32},
     Avx2, FieldElementX4, HEADROOM, Limbs28, MASK, REDUCED,
 };
+use crate::point::{XCoordinate, XPrivateKey, decaf_x448};
 
 const LOOSE: u32 = HEADROOM * REDUCED;
 
@@ -119,6 +120,58 @@ fn check_weak_reduce(a: &[Limbs28; 4]) {
     assert!(is_below(&limbs, REDUCED));
 }
 
+fn scalar_step(x1: &FieldElement, state: &[FieldElement; 4]) -> [FieldElement; 4] {
+    let [x2, z2, x3, z3] = state.each_ref().map(FieldElement::weak_reduce);
+    let x1 = x1.weak_reduce();
+    let a = x2.add_nr(&z2);
+    let b = x2.sub_nr(&z2);
+    let d = x3.sub_nr(&z3);
+    let da = a.mul(&d);
+    let c = z3.add_nr(&x3);
+    let cb = b.mul(&c);
+    let aa = a.sqr();
+    let bb = b.sqr();
+    let e = aa.sub_nr(&bb);
+    [
+        aa.mul(&bb),
+        e.mul(&e.mulw::<39_081>().add_nr(&aa)),
+        da.add_nr(&cb).sqr(),
+        x1.mul(&da.sub_nr(&cb).sqr()),
+    ]
+}
+
+fn check_ladder_step(state: &[Limbs28; 4], x1: &Limbs28) {
+    let one = array::from_fn(|i| u32::from(i == 0));
+    let base = x4(&[[0; 16], [0; 16], one, *x1]);
+    let next = x4(state).ladder_step(&base);
+    let (limbs, elements) = (next.limbs(), next.elements());
+    let expected = scalar_step(&element(x1), &state.each_ref().map(element));
+    for k in 0..4 {
+        assert_eq!(elements[k].serialize(), expected[k].serialize(), "lane {k}");
+    }
+    assert!(is_below(&limbs, 1 << 29));
+}
+
+fn x448_four_way(scalar: &[u8; 56], u: &[u8; 56]) -> [u8; 56] {
+    let mut scalar = *scalar;
+    scalar[0] &= 252;
+    scalar[55] |= 128;
+    let x1 = FieldElement::deserialize_reduce(u);
+    let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
+    let base = FieldElementX4::new(&[zero, zero, one, x1], avx2());
+    let mut state = FieldElementX4::new(&[one, zero, x1, one], avx2());
+    let mut swap = 0;
+    for t in (0..448).rev() {
+        let bit = (scalar[t / 8] >> (t % 8)) & 1;
+        state.cond_swap_pairs(Choice::from(swap ^ bit));
+        swap = bit;
+        state = state.ladder_step(&base);
+    }
+    state.cond_swap_pairs(Choice::from(swap));
+    let [x2, z2, _, _] = state.elements();
+    x2.mul(&z2.invert()).serialize()
+}
+
 fn limb(bound: u32) -> impl Strategy<Value = u32> {
     prop_oneof![
         4 => 0..bound,
@@ -187,11 +240,26 @@ proptest! {
     }
 
     #[test]
+    fn ladder_step_matches_the_scalar_step(state in lanes(SUBTRAHEND), x1 in lanes(LOOSE)) {
+        check_ladder_step(&state, &x1[0]);
+    }
+
+    #[test]
     fn cond_swap_pairs_follows_the_choice(a in lanes(WIDE), bit in any::<bool>()) {
         let mut swapped = x4(&a);
         swapped.cond_swap_pairs(Choice::from(u8::from(bit)));
         let [a0, a1, a2, a3] = a;
         prop_assert_eq!(swapped.limbs(), if bit { [a2, a3, a0, a1] } else { a });
+    }
+}
+
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(16))]
+
+    #[test]
+    fn ladder_steps_compute_x448(scalar in any::<[u8; 56]>(), u in any::<[u8; 56]>()) {
+        let expected = decaf_x448(&XCoordinate(u), &XPrivateKey(scalar)).into_option();
+        prop_assert_eq!(Some(x448_four_way(&scalar, &u)), expected.map(|x| x.0));
     }
 }
 
@@ -224,6 +292,17 @@ fn add_nr_and_sub_nr_match_at_the_boundary() {
         }
     }
     check_sub_nr(&[[0; 16]; 4], &[[SUBTRAHEND - 1; 16]; 4]);
+}
+
+#[test]
+fn ladder_step_matches_at_the_boundary() {
+    let largest = [[SUBTRAHEND - 1; 16]; 4];
+    let states = boundary_pairs().flat_map(|(a, b)| [a, b]).chain([largest]);
+    for state in states.filter(|state| is_below(state, SUBTRAHEND)) {
+        for x1 in boundary() {
+            check_ladder_step(&state, &x1);
+        }
+    }
 }
 
 #[test]

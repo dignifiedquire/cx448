@@ -160,6 +160,25 @@ row(
     squash(declaration("field/avx2.rs", "REDUCED")) == "(1<<28)+(1<<4)"
     and "a->limb[i] = (a->limb[i] & mask) + (a->limb[i-1]>>28);" in ARCH_32,
 )
+NS20_TEXT = squash(
+    __import__("subprocess").run(
+        ["pdftotext", "-layout", str(PAPERS / "nath-sarkar-2020-4way-ladder.pdf"), "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+)
+row(
+    "A24",
+    "field/avx2.rs",
+    "(A + 2) / 4 = 39082, the constant of the ladder step with BB in place of AA",
+    f"{NS20}, section 3, with A = 156326 of section 2; RFC 7748, section 4.2, gives the same A",
+    squash(declaration("field/avx2.rs", "A24")) == "(156_326+2)/4"
+    and (156326 + 2) // 4 == 39082
+    and "A=156326andB=1" in NS20_TEXT
+    and "Theladderalgorithmusestheconstant(A+2)/4" in NS20_TEXT
+    and "A  156326" in RFC7748,
+)
 MMSV26 = "Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26]"
 row(
     "INNER",
@@ -663,6 +682,19 @@ ASSUMPTIONS = [
         "adds the same limbs and states no bound. The tests compare every limb with `arch_32`, also with "
         "every limb of both operands at the bound.",
         4 * 2 * (2**28 + 2**4) == 2**31 + 2**7 < 2**32,
+    ),
+    (
+        "In the vector ladder step, a product plus (A + 2) / 4 times a reduced limb fits 64 bits, and "
+        "the carry chain after it leaves limbs of at most 2^28.",
+        "field/avx2.rs, `mulw_add`",
+        "Not stated by a source. The sum is below 2^29 + 2^16 * (2^28 + 2^4) < 2^45, so that a carry "
+        "is at most 2^17, and the last steps of libdecaf `p448/arch_32/f_impl.c`, `gf_mulw_unsigned`, "
+        "add a carry of at most 1 to limbs 1 and 9. A debug assertion checks the result, and the tests "
+        "run the largest limbs.",
+        2**29 + 2**16 * (2**28 + 2**4) < 2**45
+        and (2**45 + 2**17) >> 28 <= 2**17
+        and (2**17 + 2**17 + 2**28 - 1) >> 28 <= 1
+        and 39082 < 2**16,
     ),
     (
         "A subtraction biased by 2p does not go below zero for a subtrahend with limbs up to 2^29 - 4.",
