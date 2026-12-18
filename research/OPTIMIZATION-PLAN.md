@@ -279,6 +279,23 @@ fastest of three passes, nanoseconds. The Xeon ran under a load average of 120 t
   replace the estimate of the additions by a measurement, and a multiplication with fewer
   moves.
 
+### AVX2 constant-time evidence, measured on 2026-12-18
+
+- **Why the first trial failed.** cargo-checkct models `cpuid` as a processor without
+  optional features, so the probes of the four-way field passed without entering it. With AVX2
+  enabled at build time, BINSEC stopped at three instructions outside the vector arithmetic:
+  `vextractf128` and `vpermpd` from auto-vectorised scalar code, and `vtestps` in Keccak's
+  detection. It decodes every instruction of `mul`, `sqr` and `swap_pairs`.
+- **`cargo make checkct-avx2`** runs the x86-64 probes of the default build again with a
+  `cpuid` that reports AVX2 (`checkct/cpuid-avx2.binsec`). All 55 are secure, and the probes of
+  the four-way field must reach `field::avx2::load`.
+- **The check can fail.** A load indexed by a secret lane, planted in the four-way
+  multiplication, is reported as a leak by `checkct-avx2`, while `checkct` alone passes it. A
+  model without the AVX2 bit fails the four-way probes as taking the fallback path.
+- **Still open.** Whether BINSEC lifts every vector instruction of the backend correctly:
+  binsec/binsec#61 reports two 256-bit forms as mislifted. AVX-512 is not decoded at all, so
+  IFMA still needs another method.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
