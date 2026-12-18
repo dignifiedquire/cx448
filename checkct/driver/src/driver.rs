@@ -49,6 +49,19 @@ fn secret_field_elements() -> Option<FieldElementX4> {
     Avx2::detect().map(|avx2| FieldElementX4::new(&elements, avx2))
 }
 
+/// Returns 0, 0, 1 and a secret `x_1` side by side, the base of a ladder step, or none without
+/// AVX2.
+#[cfg(target_arch = "x86_64")]
+fn secret_ladder_base() -> Option<FieldElementX4> {
+    let elements = [
+        FieldElement::ZERO,
+        FieldElement::ZERO,
+        FieldElement::ONE,
+        secret_field_element(),
+    ];
+    Avx2::detect().map(|avx2| FieldElementX4::new(&elements, avx2))
+}
+
 fn secret_scalar() -> Scalar {
     Scalar::decode_long(&secret_bytes::<56>())
 }
@@ -119,6 +132,13 @@ probe!(
 );
 #[cfg(target_arch = "x86_64")]
 probe!(field_x4_sqr, secret_field_elements().map(|a| a.sqr()));
+#[cfg(target_arch = "x86_64")]
+probe!(
+    field_x4_ladder_step,
+    secret_field_elements()
+        .zip(secret_ladder_base())
+        .map(|(state, base)| state.ladder_step(&base))
+);
 #[cfg(target_arch = "x86_64")]
 probe!(
     field_x4_cond_swap_pairs,
