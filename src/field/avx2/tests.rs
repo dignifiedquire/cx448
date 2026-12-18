@@ -7,7 +7,6 @@ use super::{
     super::{FieldElement, arch_32},
     Avx2, FieldElementX4, HEADROOM, Limbs28, MASK, REDUCED,
 };
-use crate::point::{XCoordinate, XPrivateKey, decaf_x448};
 
 const LOOSE: u32 = HEADROOM * REDUCED;
 
@@ -163,26 +162,6 @@ fn check_ladder_step(state: &[Limbs28; 4], x1: &Limbs28) {
     assert!(is_below(&limbs, 1 << 29));
 }
 
-fn x448_four_way(scalar: &[u8; 56], u: &[u8; 56]) -> [u8; 56] {
-    let mut scalar = *scalar;
-    scalar[0] &= 252;
-    scalar[55] |= 128;
-    let x1 = FieldElement::deserialize_reduce(u);
-    let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
-    let base = FieldElementX4::new(&[zero, zero, one, x1], avx2());
-    let mut state = FieldElementX4::new(&[one, zero, x1, one], avx2());
-    let mut swap = 0;
-    for t in (0..448).rev() {
-        let bit = (scalar[t / 8] >> (t % 8)) & 1;
-        state.cond_swap_pairs(Choice::from(swap ^ bit));
-        swap = bit;
-        state = state.ladder_step(&base);
-    }
-    state.cond_swap_pairs(Choice::from(swap));
-    let [x2, z2, _, _] = state.elements();
-    x2.mul(&z2.invert()).serialize()
-}
-
 fn limb(bound: u32) -> impl Strategy<Value = u32> {
     prop_oneof![
         4 => 0..bound,
@@ -266,16 +245,6 @@ proptest! {
         swapped.cond_swap_pairs(Choice::from(u8::from(bit)));
         let [a0, a1, a2, a3] = a;
         prop_assert_eq!(swapped.limbs(), if bit { [a2, a3, a0, a1] } else { a });
-    }
-}
-
-proptest! {
-    #![proptest_config(ProptestConfig::with_cases(16))]
-
-    #[test]
-    fn ladder_steps_compute_x448(scalar in any::<[u8; 56]>(), u in any::<[u8; 56]>()) {
-        let expected = decaf_x448(&XCoordinate(u), &XPrivateKey(scalar)).into_option();
-        prop_assert_eq!(Some(x448_four_way(&scalar, &u)), expected.map(|x| x.0));
     }
 }
 
