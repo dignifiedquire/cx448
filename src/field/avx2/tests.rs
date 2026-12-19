@@ -1,3 +1,8 @@
+#[cfg(feature = "zeroize")]
+extern crate alloc;
+
+#[cfg(feature = "zeroize")]
+use alloc::{format, string::String};
 use core::array;
 
 use proptest::prelude::*;
@@ -130,6 +135,20 @@ fn check_ladder_step(state: &[Limbs28; 4], x1: &Limbs28) {
     assert!(is_below(&limbs, 1 << 29));
 }
 
+#[cfg(feature = "zeroize")]
+fn scratch_values(scratch: &LadderScratch) -> [String; 7] {
+    let LadderScratch {
+        abdc,
+        abab,
+        products,
+        h,
+        factors,
+        squares,
+        left,
+    } = scratch;
+    [abdc, abab, products, h, factors, squares, left].map(|value| format!("{value:?}"))
+}
+
 fn limb(bound: u32) -> impl Strategy<Value = u32> {
     prop_oneof![
         4 => 0..bound,
@@ -237,4 +256,23 @@ fn weak_reduce_carries_out_of_every_limb() {
     for (a, _) in boundary_pairs() {
         check_weak_reduce(&a);
     }
+}
+
+#[cfg(feature = "zeroize")]
+#[test]
+fn zeroize_clears_every_value_a_ladder_step_leaves_in_its_scratch() {
+    use zeroize::Zeroize;
+
+    let zero = scratch_values(&LadderScratch::new(avx2()));
+    let one = array::from_fn(|i| u32::from(i == 0));
+    let base = x4(&[[0; 16], [0; 16], one, [MASK - 1; 16]]);
+    let mut state = x4(&[[3; 16], [5; 16], [7; 16], [11; 16]]);
+    let mut scratch = LadderScratch::new(avx2());
+    state.ladder_step(&base, &mut scratch);
+    for (value, zero) in scratch_values(&scratch).iter().zip(&zero) {
+        assert_ne!(value, zero);
+    }
+
+    scratch.zeroize();
+    assert_eq!(scratch_values(&scratch), zero);
 }
