@@ -95,8 +95,6 @@
 #[cfg(test)]
 mod tests;
 
-#[cfg(test)]
-use core::arch::x86_64::_mm256_sub_epi32;
 use core::arch::x86_64::{
     __m256i, _mm256_add_epi32, _mm256_add_epi64, _mm256_and_si256, _mm256_blend_epi32,
     _mm256_extract_epi64, _mm256_max_epu32, _mm256_mul_epu32, _mm256_permute4x64_epi64,
@@ -180,26 +178,6 @@ impl FieldElementX4 {
         self.limbs().each_ref().map(element)
     }
 
-    /// Returns `self + b` in every lane, without reducing.
-    #[cfg(test)]
-    fn add_nr(&self, b: &Self) -> Self {
-        // SAFETY: `add_raw` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
-        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
-        // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { add_raw(&self.0, &b.0) })
-    }
-
-    /// Returns `self - b` in every lane, with reduced limbs.
-    ///
-    /// The limbs of `b` must be at most `2^29 - 4`, as those of a product are.
-    #[cfg(test)]
-    fn sub_nr(&self, b: &Self) -> Self {
-        // SAFETY: `sub_nr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
-        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
-        // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { sub_nr(&self.0, &b.0) })
-    }
-
     /// Returns `self` with the carries of its limbs propagated once.
     pub fn weak_reduce(&self) -> Self {
         // SAFETY: `weak_reduce` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
@@ -219,17 +197,6 @@ impl FieldElementX4 {
         Self(unsafe { mul(&self.0, &b.0) })
     }
 
-    /// Returns `self * self` in every lane.
-    ///
-    /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
-    #[cfg(test)]
-    fn sqr(&self) -> Self {
-        // SAFETY: `sqr` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
-        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
-        // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { sqr(&self.0) })
-    }
-
     /// Returns `self * self` in lanes 2 and 3. Lanes 0 and 1 hold no value of use.
     ///
     /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
@@ -239,17 +206,6 @@ impl FieldElementX4 {
         // from an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`,
         // and only after it found AVX2 in the processor and the operating system.
         Self(unsafe { sqr_second_pair(&self.0) })
-    }
-
-    /// Returns `self^(2^n)` in every lane, for `n` of at least one.
-    ///
-    /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
-    #[cfg(test)]
-    fn sqrn(&self, n: u32) -> Self {
-        // SAFETY: `sqrn` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
-        // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
-        // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { sqrn(&self.0, n) })
     }
 
     /// Exchanges elements 0 and 1 with elements 2 and 3 if `swap` is set.
@@ -361,35 +317,6 @@ fn is_below(a: &Limbs, bound: u32) -> bool {
     _mm256_testz_si256(over, over) == 1
 }
 
-/// Returns `a + b` without carrying.
-#[cfg(test)]
-#[target_feature(enable = "avx2")]
-#[inline]
-fn add_raw(a: &Limbs, b: &Limbs) -> Limbs {
-    let mut c = *a;
-    for i in 0..16 {
-        c[i / 8][i % 8] = _mm256_add_epi32(a[i / 8][i % 8], b[i / 8][i % 8]);
-    }
-    c
-}
-
-/// Returns `a - b + 2p` with reduced limbs, for limbs of `b` of at most `2^29 - 4`.
-#[cfg(test)]
-#[target_feature(enable = "avx2")]
-#[inline]
-fn sub_nr(a: &Limbs, b: &Limbs) -> Limbs {
-    let co1 = 2 * MASK;
-    let co2 = co1 - 2;
-    debug_assert!(is_below(b, co2 + 1));
-    let mut c = *a;
-    for i in 0..16 {
-        let bias = splat(if i == 8 { co2 } else { co1 });
-        let difference = _mm256_sub_epi32(a[i / 8][i % 8], b[i / 8][i % 8]);
-        c[i / 8][i % 8] = _mm256_add_epi32(difference, bias);
-    }
-    weak_reduce(&c)
-}
-
 /// Returns `a` with every limb below [`REDUCED`].
 #[target_feature(enable = "avx2")]
 #[inline]
@@ -485,26 +412,6 @@ fn dot_sqr(x: &[Lanes; 8], lo: usize, hi: usize) -> Lanes {
 /// second those whose indices add up to `j + 8`.
 type Column = [[Lanes; 3]; 2];
 
-/// Returns column `J` of `a * a`, from the limbs and their fold. `J` is a constant, so that
-/// the loops have constant bounds.
-#[cfg(test)]
-#[target_feature(enable = "avx2")]
-#[inline]
-fn column_sqr<const J: usize>(a: &Limbs, aa: &[Lanes; 8]) -> Column {
-    [
-        [
-            dot_sqr(&a[0], 0, J),
-            dot_sqr(&a[1], 0, J),
-            dot_sqr(aa, 0, J),
-        ],
-        [
-            dot_sqr(&a[0], J + 1, 7),
-            dot_sqr(&a[1], J + 1, 7),
-            dot_sqr(aa, J + 1, 7),
-        ],
-    ]
-}
-
 /// Returns column `J` of `a * a` in lanes 2 and 3, from `halves` of [`sqr_second_pair`] and
 /// the first eight columns of the square of its `sums`.
 #[target_feature(enable = "avx2")]
@@ -582,24 +489,6 @@ fn mul(a: &Limbs, b: &Limbs) -> Limbs {
     carry_columns(&columns)
 }
 
-/// Returns `a * a`, for limbs below [`HEADROOM`] times [`REDUCED`].
-#[cfg(test)]
-#[target_feature(enable = "avx2")]
-fn sqr(a: &Limbs) -> Limbs {
-    debug_assert!(is_below(a, HEADROOM * REDUCED));
-    let aa = fold(a);
-    carry_columns(&[
-        column_sqr::<0>(a, &aa),
-        column_sqr::<1>(a, &aa),
-        column_sqr::<2>(a, &aa),
-        column_sqr::<3>(a, &aa),
-        column_sqr::<4>(a, &aa),
-        column_sqr::<5>(a, &aa),
-        column_sqr::<6>(a, &aa),
-        column_sqr::<7>(a, &aa),
-    ])
-}
-
 /// Returns `a * a` in lanes 2 and 3, for limbs below [`HEADROOM`] times [`REDUCED`], by the
 /// arrangement of Nath and Sarkar, section 6. Lanes 0 and 1 hold no value of use.
 #[target_feature(enable = "avx2")]
@@ -635,21 +524,6 @@ fn sqr_second_pair(a: &Limbs) -> Limbs {
         column_sqr_second_pair::<6>(&halves, &sum_columns),
         column_sqr_second_pair::<7>(&halves, &sum_columns),
     ])
-}
-
-/// Returns `a^(2^n)`, for `n` of at least one and limbs below [`HEADROOM`] times [`REDUCED`].
-#[cfg(test)]
-#[target_feature(enable = "avx2")]
-fn sqrn(a: &Limbs, n: u32) -> Limbs {
-    debug_assert!(n > 0);
-    // Two buffers take the results in turn. A squaring into its own operand would go through a
-    // third one and a copy.
-    let mut y = sqr(a);
-    for _ in 0..(n - 1) / 2 {
-        let t = sqr(&y);
-        y = sqr(&t);
-    }
-    if n.is_multiple_of(2) { sqr(&y) } else { y }
 }
 
 /// Exchanges lanes 0 and 1 with lanes 2 and 3 where the bits of `mask` are set.

@@ -668,7 +668,7 @@ row(
 ASSUMPTIONS = [
     (
         "The columns of the vector multiplication fit 64 bits for operands within `HEADROOM`.",
-        "field/avx2.rs, `mul`, `sqr`, `sqr_second_pair`",
+        "field/avx2.rs, `mul`, `sqr_second_pair`",
         "libdecaf `p448/arch_32/f_impl.h`, `GF_HEADROOM`: each lane holds the values of `gf_mul` of "
         f"`arch_32`. {NS20}, appendix A, states the bound for limbs of 28 bits. The tests compare every "
         "limb with `arch_32`, also with every limb of both operands at the bound.",
@@ -698,10 +698,10 @@ ASSUMPTIONS = [
     ),
     (
         "A subtraction biased by 2p does not go below zero for a subtrahend with limbs up to 2^29 - 4.",
-        "field/avx2.rs, `sub_nr`",
+        "field/avx2.rs, `hadamard`",
         "Not stated by a source. libdecaf `include/field.h`, `gf_sub_nr`, biases by 2p, whose smallest "
-        "limb is 2^29 - 4. A debug assertion checks the subtrahend, and the tests subtract the largest "
-        "limbs and a product of the largest operands from zero.",
+        "limb is 2^29 - 4. A debug assertion checks the subtrahend, and the tests of the ladder step "
+        "subtract the largest limbs from zero and from themselves.",
         2 * (2**28 - 1) - 2 == 2**29 - 4 >= 2**28 + 2**4 - 1,
     ),
     (
