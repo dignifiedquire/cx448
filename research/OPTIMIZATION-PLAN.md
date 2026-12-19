@@ -17,46 +17,88 @@ in a default build. It may leave the algorithms of libdecaf to get there (decisi
 
 ## Where cx448 stands against the best rival
 
-Default build, microseconds. cx448 and the scalar rivals are from `RESULTS.md` (one harness,
-fastest of three passes). The hp-ecc-vec figures are from note 47, Table 47-1. They come from a
-C timing loop and are comparable to a few percent at best.
+Measured on 2026-12-19. Default build, microseconds. cx448 is `exp/avx2` at `0badfa8`, whose
+X448 shared secret runs the four-way ladder where the processor has AVX2. Each figure is the
+median over 21 link layouts and 6 starts of each, with every implementation in one binary and
+one run per machine. The method, the harness and the raw output are in note 54, kept outside
+this repository. hp-ecc-vec and rfc7748_precomputed are linked into that binary, so no figure
+comes from a separate C timing loop.
 
-| Operation | M4: cx448 | Best rival | EPYC: cx448 | Best scalar rival | AVX2 rival | Xeon: cx448 | Best scalar rival | AVX2 rival |
+A rival in bold is faster than cx448. A cx448 figure in bold is faster than every rival of its
+row on that machine. Both mean that the whole 95% interval of the ratio lies on one side of 1,
+and no interval of these two tables includes 1.
+
+| Operation | M4: cx448 | Best rival | EPYC: cx448 | Best scalar rival | Vector rival | Xeon: cx448 | Best scalar rival | Vector rival |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|
-| X448 public key | 19.87 | 18.23 libdecaf | 57.45 | 51.00 libdecaf | 37.4 | 47.58 | 45.26 libdecaf | 26.4 |
-| X448 shared secret | 62.26 | 68.20 libdecaf | 183.14 | 170.34 libdecaf | 153.6 | 151.65 | 150.73 libdecaf | 94.9 |
-| Ed448 key generation | 20.65 | 18.75 libdecaf | 59.05 | 51.91 libdecaf | 37.8 | 49.16 | 46.37 libdecaf | 26.7 |
-| Ed448 sign | 21.43 | 20.53 libdecaf | 61.43 | 60.49 libdecaf | 42.2 | 51.48 | 49.75 libdecaf | 30.4 |
-| Ed448 verify | 69.61 | 61.35 libdecaf | 204.51 | 184.72 libdecaf | 150.3 | 165.68 | 161.65 libdecaf | 98.6 |
+| X448 public key | **17.53** | 18.07 libdecaf | 45.64 | 50.56 libdecaf | **36.85** | 38.99 | 45.36 libdecaf | **28.59** |
+| X448 shared secret | **60.55** | 63.47 rind | 140.43 | 170.69 libdecaf | **112.29** | 113.69 | 147.02 rfc7748 | **106.38** |
+| Ed448 key generation | **18.09** | 18.55 libdecaf | 47.39 | 51.60 libdecaf | **37.42** | 40.50 | 46.44 libdecaf | **28.93** |
+| Ed448 sign | **18.93** | 20.28 rind | 49.62 | 54.95 libdecaf | **39.50** | 42.80 | 49.75 libdecaf | **31.20** |
+| Ed448 verify | **51.55** | 52.67 rind | 152.79 | 180.99 rind | **145.87** | 126.43 | 161.54 libdecaf | **80.86 rind** |
 
-The AVX2 rival is hp-ecc-vec. It has no aarch64 code.
+The fourth machine, a Ryzen 9 5950X, was added on 2026-12-19:
 
-cx448 leads in one cell of fifteen against scalar rivals, and in none against hp-ecc-vec.
+| Operation | Ryzen: cx448 | Best scalar rival | Vector rival |
+|---|---:|---:|---:|
+| X448 public key | 27.67 | 31.90 libdecaf | **20.03** |
+| X448 shared secret | 85.18 | 109.36 libdecaf | **62.47** |
+| Ed448 key generation | 28.76 | 32.55 libdecaf | **20.38** |
+| Ed448 sign | 30.15 | 34.46 libdecaf | **21.81** |
+| Ed448 verify | 93.38 | 108.21 rind | **79.17** |
 
-Primitives, nanoseconds unless marked, same harness:
+The vector rival is hp-ecc-vec with AVX2, except where the cell names rind. rind runs its Ed448
+on AVX-512 IFMA where the processor has it, which among these machines is the Xeon. Its key
+generation takes 32.76 and its signing 33.54 there, faster than cx448 and slower than
+hp-ecc-vec. No rival has vector code for aarch64.
 
-| Primitive | M4: cx448 | Best rival | EPYC: cx448 | Best rival | Xeon: cx448 | Best rival |
-|---|---:|---:|---:|---:|---:|---:|
-| Field multiplication | 14.2 | 14.2 libdecaf | 44.0 | 40.5 libdecaf | 37.8 | 39.7 libdecaf |
-| Field squaring | 12.1 | 10.6 fiat | 38.0 | 33.0 OpenSSL | 33.8 | 26.2 fiat |
-| Field inversion | 3.30 µs | 2.64 µs crrl | 16.82 µs | 5.28 µs crrl | 14.73 µs | 4.91 µs crrl |
+cx448 leads in 20 cells of 20 against scalar rivals, and in none of 15 against vector rivals.
 
-Two facts here were missing from the first draft.
+The ratio of cx448 to the rival, with its 95% interval from a bootstrap over the layouts:
 
-- **Inversion is 2.2 to 3.2 times slower than crrl's.** cx448 uses libdecaf's Fermat chain (447
-  squarings). crrl uses a constant-time binary GCD.
-- **Squaring is slower than the best rival**, and the best rival is fiat's schoolbook squaring
-  with 36 products, not libdecaf's Karatsuba squaring with 30. On the M4 the gap is 14%.
+| Operation | M4, best rival | EPYC, scalar | EPYC, vector | Xeon, scalar | Xeon, vector | Ryzen, scalar | Ryzen, vector |
+|---|---:|---:|---:|---:|---:|---:|---:|
+| X448 public key | 0.970 (0.967 to 0.975) | 0.903 (0.898 to 0.908) | 1.239 (1.232 to 1.249) | 0.860 (0.858 to 0.861) | 1.364 (1.356 to 1.374) | 0.867 (0.866 to 0.869) | 1.381 (1.371 to 1.398) |
+| X448 shared secret | 0.954 (0.949 to 0.957) | 0.823 (0.807 to 0.837) | 1.251 (1.050 to 1.272) | 0.773 (0.765 to 0.786) | 1.069 (1.058 to 1.087) | 0.779 (0.764 to 0.786) | 1.363 (1.337 to 1.375) |
+| Ed448 key generation | 0.976 (0.973 to 0.978) | 0.918 (0.913 to 0.924) | 1.266 (1.262 to 1.278) | 0.872 (0.871 to 0.874) | 1.400 (1.389 to 1.407) | 0.883 (0.882 to 0.886) | 1.411 (1.399 to 1.430) |
+| Ed448 sign | 0.933 (0.931 to 0.936) | 0.903 (0.897 to 0.909) | 1.256 (1.251 to 1.266) | 0.860 (0.859 to 0.862) | 1.372 (1.365 to 1.381) | 0.875 (0.874 to 0.876) | 1.382 (1.372 to 1.403) |
+| Ed448 verify | 0.979 (0.974 to 0.981) | 0.844 (0.843 to 0.847) | 1.047 (1.040 to 1.056) | 0.783 (0.781 to 0.784) | 1.564 (1.560 to 1.568) | 0.863 (0.862 to 0.867) | 1.179 (1.178 to 1.185) |
 
-Corrections of 2026-12-16, after the first two steps:
+- **The machines the claim covers:** an Apple M4, an EPYC 7302P (Zen 2), a Xeon 8358P (Ice
+  Lake) and a Ryzen 9 5950X (Zen 3). No 32-bit target, no Cortex-M, no newer core.
+- **The rivals:** libdecaf, OpenSSL 3.6, crrl, rind, the RustCrypto crates, the `curve448`
+  crate, rfc7748_precomputed and hp-ecc-vec, with fiat-crypto for the field. circl, Botan and
+  wolfSSL are not compared.
+- **The portable code.** `rewrite` at `4ffffff` differs from the table only in the X448 shared
+  secret on x86-64, where it has no four-way ladder: 180.77 on the EPYC, 146.54 on the Xeon and
+  108.04 on the Ryzen. libdecaf is faster on the EPYC, by 5.9% (5.5% to 6.4%). On the Xeon the
+  interval against rfc7748_precomputed includes 1 (0.994 to 1.002). `rewrite` leads in 18
+  scalar cells of 20.
+- **`zeroize`** moves no operation by more than 1.4%, except on the Xeon, where key generation
+  and signing of `exp/avx2` are 2.0% to 2.4% faster with it. No verdict of the tables changes.
+- **Disturbed runs.** The load average reached 35.8 on the M4 and 15.9 on the Xeon during
+  their runs, from other work. It stayed below 2.2 on the EPYC and the Ryzen.
+- **The spread of the four-way ladder** over the layouts and starts is 130 to 152 on the
+  EPYC. hp-ecc-vec takes 112 there in most layouts and up to 141 in some, which widens the
+  interval of that ratio.
+- **With `-C target-cpu=native`,** and `-march=native` for the C rivals, measured on the three
+  x86-64 machines, cx448 still leads every scalar rival. It also leads hp-ecc-vec in Ed448
+  verify on the EPYC, 128.70 against 142.68. hp-ecc-vec and rind keep the other 14 vector
+  cells.
 
-- The M4 column of the squaring row was wrong in the first version of this plan (14.5 ns). The
-  harness passed the operand of cx448 by value through `black_box`, and the operands of the
-  others by reference. With the same form for all, cx448 squares in 12.1 ns and libdecaf in
-  11.8 ns, and the machine code of the two is the same within seven instructions. The server
-  columns of that row still come from the old form and are to be measured again.
-- The inversion row shows the M4 after A1. Before it, cx448 took 6.17 µs. The server columns
-  are from before A1.
+Primitives, nanoseconds unless marked, same run:
+
+| Primitive | M4: cx448 | Best rival | EPYC: cx448 | Best rival | Xeon: cx448 | Best rival | Ryzen: cx448 | Best rival |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| Field multiplication | **14.2** | 14.3 libdecaf | 44.2 | **40.5 libdecaf** | **37.8** | 39.7 libdecaf | 29.4 | **28.2 libdecaf** |
+| Field squaring | 12.9 | **12.6 libdecaf** | 36.4 | **34.3 libdecaf** | 31.4 | **31.1 OpenSSL** | 24.1 | **23.0 OpenSSL** |
+| Field inversion | 3.58 µs | **2.87 µs crrl** | 6.72 µs | **5.28 µs crrl** | 5.89 µs | **4.91 µs crrl** | 4.07 µs | **3.29 µs crrl** |
+
+- **Inversion** is 1.20 to 1.27 times slower than crrl's on every machine. Both are a
+  constant-time binary GCD since A1.
+- **Squaring** trails the best rival by 1% to 6%, and multiplication trails libdecaf by 9% on
+  the EPYC and 4% on the Ryzen (see B2).
+- **Not measured:** the inversion of libdecaf, which it does not export, and the field of
+  hp-ecc-vec and of rfc7748_precomputed.
 
 ## What each track can reach
 
@@ -679,7 +721,7 @@ The goal cannot be claimed with the present harness.
    below.
 3. **A2:** squaring. Done in `61e15baf1f4c`, in another form than planned, see A2.
 4. **A3:** verification. Done.
-5. Re-measure and restate this plan.
+5. Re-measure and restate this plan. Done on 2026-12-19, see the first section.
 6. **A4, A5:** read and measured, nothing merged but tests. **B3** is open.
 7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
    beside track A, because its outcome decides whether the track is possible.
