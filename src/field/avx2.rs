@@ -21,6 +21,7 @@ use core::arch::x86_64::{
 use subtle::{Choice, ConditionallySelectable};
 
 use super::FieldElement;
+use crate::point::decaf_bzero;
 
 cpufeatures::new!(cpuid_avx2, "avx2");
 
@@ -85,13 +86,18 @@ impl FieldElementX4 {
         // SAFETY: `store` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
-        let lanes = unsafe { store(&self.0) };
-        lanes.map(|lane| lane.map(|limb| limb as u32))
+        let mut lanes = unsafe { store(&self.0) };
+        let limbs = lanes.map(|lane| lane.map(|limb| limb as u32));
+        decaf_bzero!(lanes);
+        limbs
     }
 
     /// Returns the four elements.
     pub fn elements(&self) -> [FieldElement; 4] {
-        self.limbs().each_ref().map(element)
+        let mut limbs = self.limbs();
+        let elements = limbs.each_ref().map(element);
+        decaf_bzero!(limbs);
+        elements
     }
 
     /// Returns `self` with the carries of its limbs propagated once.
