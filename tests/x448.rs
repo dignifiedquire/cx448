@@ -99,6 +99,25 @@ fn the_function_matches_rfc_7748() {
 }
 
 #[test]
+#[ignore = "a million calls take minutes in a release build and hours in a debug build"]
+fn the_function_iterates_a_million_times_as_in_rfc_7748() {
+    let mut k = X448_BASEPOINT_BYTES;
+    let mut u = X448_BASEPOINT_BYTES;
+    for _ in 0..1_000_000 {
+        let out = x448_unchecked(k, u);
+        u = k;
+        k = out;
+    }
+    assert_eq!(
+        k,
+        hex!(
+            "077f453681caca3693198420bbe515cae0002472519b3e67661a7e89"
+            "cab94695c8f4bcd66e61b9b9c946da8d524de3d69bd9d9d66b997e37"
+        )
+    );
+}
+
+#[test]
 fn public_key_from_bytes_checks_the_length() {
     assert!(PublicKey::from_bytes(&ALICE_PUBLIC).is_some());
     assert!(PublicKey::from_bytes(&ALICE_PUBLIC[..55]).is_none());

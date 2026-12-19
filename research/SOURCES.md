@@ -107,7 +107,7 @@ attached. Property tests compare with fiat-crypto and num-bigint, not with fixed
 | `tests/ff.rs` | RFC 8032, sections 7.4 and 7.5 | 1 |
 | `tests/ff.rs` | SafeCurves, the proofs of l and of two factors of l - 1 | 2 |
 | `tests/group.rs` | noble-curves `src/ed448.ts`, `ED448_TORSION_SUBGROUP` | 1 |
-| `tests/x448.rs` | RFC 7748, section 5.2 and 6.2 | 5 |
+| `tests/x448.rs` | RFC 7748, section 5.2 and 6.2 | 6 |
 | `tests/*.rs`, `src/*/tests/wycheproof.rs` | Wycheproof, submodule `thirdparty/wycheproof`, read at run time | all |
 
 | Data file | Source |
