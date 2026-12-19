@@ -570,6 +570,88 @@ check.
   without the copy of the state, and the dense packing (item 3). Mutation testing is not set up
   in this repository, and the injected faults stand in for it.
 
+### AVX2 X448 ladder, intermediate values cleared, measured on 2026-12-19
+
+With `zeroize`, the portable ladder clears every local that held a secret. The four-way ladder
+of the section above cleared its state and the coordinates it read out, and nothing else.
+`1e0f2a3` to `53ddb80` close that gap. Raw output, the scripts, the variant not chosen and the
+machine code are in note 53. The M4 runs no AVX2 code and was not measured.
+
+- **The read-out.** `limbs` and `elements` clear the two buffers they fill from the registers,
+  128 stores of zero in each X448.
+- **The step.** `ladder_step` keeps `abdc`, `abab`, `products`, `h`, `factors`, `squares` and
+  `left` in a `LadderScratch` of its caller, 3,584 bytes. `decaf_x448_avx2` clears it once after
+  the loop, as the portable ladder clears `t1` and `t2`. Clearing inside the step would add 112
+  stores to each of the 448 steps, and was not built.
+- **No copies.** `mul`, `sqr_second_pair`, `carry_columns` and `mulw_add` write their result
+  through a pointer. With returned values LLVM built `products` and `left` on the stack of the
+  step and copied them into the scratch with `memcpy`. The last multiplication writes the next
+  state in place, so the loop no longer copies the 512 bytes of the state after each step, and
+  no temporary of the loop keeps the last state.
+- **Machine code,** the same counts on both servers' compilers: the step has 931 instructions
+  and 167 stores of a register, against 946 and 175. Its frame shrinks from 4,352 to 736 bytes.
+  `mul` keeps its 614 instructions. X448 takes 1,251,240 instructions, 3.2% fewer.
+- **Without `zeroize`** the library holds no clearing code: `elements` has the 176 instructions
+  of `c9a9f44`.
+- **Tests:** 210 tests with limbs of 56 bits and 202 with limbs of 28 bits pass on both servers.
+  A new test runs a step, requires every value of the scratch to be nonzero, and requires all
+  of them to be zero after `zeroize`.
+- **Faults:** 7 of 10 injected faults fail a test: three that skip one value in the clearing of
+  the scratch, one that skips all, and three in the step. The other three drop the clearing of
+  the scratch in `decaf_x448_avx2` and of each read-out buffer. No test can see a local of
+  another function, and the machine code shows these calls and stores.
+- **Constant time:** `checkct` 314 of 314 and `checkct-avx2` 54 of 54 secure, with `x448` and
+  `x448_base` on the four-way path. The driver builds without `zeroize`. A run with `zeroize`
+  added to the driver gives the same verdicts.
+
+**How the figures are taken.** As in the two sections above: 21 layouts and 6 starts of each,
+address randomisation on, the median in wall time with a 95% interval from a bootstrap over the
+layouts, built with `hazmat,zeroize`. Both commits are measured in one run, alternating within a
+layout. The portable ladder is the public copy the measured trees add. Its machine code is the
+same in both trees, and it measures 0.4% and 0.5% slower in the tree of `53ddb80`.
+
+| | EPYC 7302P | Xeon 8358P |
+|---|---:|---:|
+| Load average | 1.00 to 3.23 | 1.54 to 4.20 |
+| Portable ladder, µs | 180.0 | 146.1 |
+| Four-way ladder, `c9a9f44`, µs | 148.1 | 115.8 |
+| Four-way ladder, `53ddb80`, µs | 139.8 | 113.6 |
+| Change | -5.6% (-8.0% to -3.1%) | -1.9% (-3.5% to +0.9%) |
+| Gain over the portable ladder, `c9a9f44` | 17.7% (15.6% to 19.6%) | 20.7% (19.6% to 22.9%) |
+| Gain over the portable ladder, `53ddb80` | 22.6% (21.0% to 23.9%) | 22.7% (21.9% to 23.4%) |
+| Cycles, `c9a9f44` and `53ddb80` | 487,386 and 460,112 | 380,668 and 373,227 |
+
+- **Verdict:** the clearing costs nothing. The four-way ladder is 5.6% faster on the EPYC, and
+  on the Xeon its median is 1.9% lower with an interval that includes no change. It keeps 22.6%
+  over the portable ladder on the EPYC, above the gate of 15%.
+- **`x448()`,** which runs the same ladder: -5.3% (-7.4% to -3.6%) on the EPYC and +0.4% (-1.1%
+  to +2.4%) on the Xeon. The two bodies differ by up to 2% in one binary on the Xeon, more than
+  the 1,072 instructions between them explain, so its medians are no finer than that.
+
+**The sums before their reduction are not in the scratch.** The step names nine values: the
+seven above, and the outputs `sums` and `copies` of each Hadamard transform, which hold `A`,
+`B`, `D`, `C` and then `DA + CB`, `DA - CB` before the weak reduction. A scratch with all nine
+adds their 48 stores and more: the step grows to 1,019 instructions and 236 stores. Two runs
+of both forms against `c9a9f44`, change of the X448 shared secret:
+
+| | EPYC, run 1 | EPYC, run 2 | Xeon, run 1 | Xeon, run 2 |
+|---|---:|---:|---:|---:|
+| Load average | 1.00 to 1.91 | 1.00 to 2.90 | 1.58 to 3.03 | 4.07 to 21.32 |
+| Nine values | -1.2% (-3.9% to +0.4%) | -0.4% (-3.5% to +1.4%) | +2.0% (+0.7% to +4.8%) | +2.2% (-0.4% to +5.7%) |
+| Seven values | -4.8% (-7.0% to -2.0%) | -4.6% (-7.4% to -2.3%) | -0.9% (-2.6% to +2.1%) | -0.7% (-2.7% to +2.4%) |
+
+- **Chosen: seven values.** Nine cost 2% on the Xeon, over the limit of 1% of rule 4, and 3% to
+  5% against seven on both servers. The reduced values `abdc`, `abab` and `h` hold the same
+  field elements and are cleared.
+- **Open for the user:** whether the unreduced sums must be cleared at that price. The patch is
+  in note 53.
+- **Not cleared in either form:** the registers the step spills to its own frame, the frame of
+  `mul` (1,384 bytes), and the registers. The portable field does not clear the frames of its
+  multiplication either.
+- **A lead, not pursued:** the copy of step 4 commutes with the weak reduction. Reducing once
+  and copying after it brings the step to 861 instructions on the Mac's compiler, but LLVM then
+  emits 4 `vpermpd`, which BINSEC rejects.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
