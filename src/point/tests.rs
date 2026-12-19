@@ -71,9 +71,7 @@ fn x448_on(backend: Backend, u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]
 
 fn backends() -> impl Iterator<Item = Backend> {
     #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-    let avx2 = Some(Backend::Avx2(
-        Avx2::detect().expect("the X448 tests need a processor with AVX2"),
-    ));
+    let avx2 = Avx2::detect().map(Backend::Avx2);
     #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
     let avx2 = None;
     [Backend::Portable].into_iter().chain(avx2)
