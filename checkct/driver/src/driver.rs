@@ -2,7 +2,7 @@ use core::hint::black_box;
 
 use checkct_macros::checkct;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-use cx448::field::avx2::{Avx2, FieldElementX4};
+use cx448::field::avx2::{Avx2, FieldElementX4, LadderScratch};
 use cx448::{
     CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
     eddsa::{
@@ -128,7 +128,11 @@ probe!(
     field_x4_ladder_step,
     secret_field_elements()
         .zip(secret_ladder_base())
-        .map(|(state, base)| state.ladder_step(&base))
+        .zip(Avx2::detect().map(LadderScratch::new))
+        .map(|((mut state, base), mut scratch)| {
+            state.ladder_step(&base, &mut scratch);
+            state
+        })
 );
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 probe!(

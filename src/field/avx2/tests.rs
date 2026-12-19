@@ -5,7 +5,7 @@ use subtle::Choice;
 
 use super::{
     super::{FieldElement, arch_32},
-    Avx2, FieldElementX4, HEADROOM, Limbs28, MASK, REDUCED,
+    Avx2, FieldElementX4, HEADROOM, LadderScratch, Limbs28, MASK, REDUCED,
 };
 
 const LOOSE: u32 = HEADROOM * REDUCED;
@@ -120,7 +120,8 @@ fn scalar_step(x1: &FieldElement, state: &[FieldElement; 4]) -> [FieldElement; 4
 fn check_ladder_step(state: &[Limbs28; 4], x1: &Limbs28) {
     let one = array::from_fn(|i| u32::from(i == 0));
     let base = x4(&[[0; 16], [0; 16], one, *x1]);
-    let next = x4(state).ladder_step(&base);
+    let mut next = x4(state);
+    next.ladder_step(&base, &mut LadderScratch::new(avx2()));
     let (limbs, elements) = (next.limbs(), next.elements());
     let expected = scalar_step(&element(x1), &state.each_ref().map(element));
     for k in 0..4 {

@@ -113,10 +113,12 @@ impl FieldElementX4 {
     /// The limbs of both must be below `2^29 + 2^5`, twice the bound on a reduced limb.
     #[cfg(test)]
     fn mul(&self, b: &Self) -> Self {
+        let mut product = *self;
         // SAFETY: `mul` needs AVX2 and nothing else. A `FieldElementX4` is built only from an
         // `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { mul(&self.0, &b.0) })
+        unsafe { mul(&mut product.0, &self.0, &b.0) };
+        product
     }
 
     /// Returns `self * self` in lanes 2 and 3. Lanes 0 and 1 hold no value of use.
@@ -124,10 +126,12 @@ impl FieldElementX4 {
     /// The limbs must be below `2^29 + 2^5`, twice the bound on a reduced limb.
     #[cfg(test)]
     fn sqr_second_pair(&self) -> Self {
+        let mut square = *self;
         // SAFETY: `sqr_second_pair` needs AVX2 and nothing else. A `FieldElementX4` is built only
         // from an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`,
         // and only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { sqr_second_pair(&self.0) })
+        unsafe { sqr_second_pair(&mut square.0, &self.0) };
+        square
     }
 
     /// Exchanges elements 0 and 1 with elements 2 and 3 if `swap` is set.
@@ -139,16 +143,16 @@ impl FieldElementX4 {
         unsafe { swap_pairs(&mut self.0, mask) };
     }
 
-    /// Returns the next state of the Montgomery ladder, for `X2, Z2, X3, Z3` in lanes 0 to 3.
+    /// Advances the Montgomery ladder by a step, for `X2, Z2, X3, Z3` in lanes 0 to 3.
     ///
     /// `base` holds 0, 0, 1 and `x_1` of RFC 7748 in lanes 0 to 3, as in Algorithm 7 of Nath and
     /// Sarkar. The limbs of `self` must be at most `2^29 - 4`, as those of a product are, and
-    /// those of `base` below `2^29 + 2^5`.
-    pub fn ladder_step(&self, base: &Self) -> Self {
+    /// those of `base` below `2^29 + 2^5`. The intermediate values stay in `scratch`.
+    pub fn ladder_step(&mut self, base: &Self, scratch: &mut LadderScratch) {
         // SAFETY: `ladder_step` needs AVX2 and nothing else. A `FieldElementX4` is built only from
         // an `Avx2` or from another `FieldElementX4`. `Avx2::detect` alone builds an `Avx2`, and
         // only after it found AVX2 in the processor and the operating system.
-        Self(unsafe { ladder_step(&self.0, &base.0) })
+        unsafe { ladder_step(&mut self.0, &base.0, scratch) };
     }
 }
 
@@ -156,6 +160,52 @@ impl FieldElementX4 {
 impl zeroize::Zeroize for FieldElementX4 {
     fn zeroize(&mut self) {
         self.0.zeroize();
+    }
+}
+
+/// The intermediate values of a ladder step, kept outside the step for its caller to clear.
+#[derive(Clone, Copy, Debug)]
+pub struct LadderScratch {
+    abdc: Limbs,
+    abab: Limbs,
+    products: Limbs,
+    h: Limbs,
+    factors: Limbs,
+    squares: Limbs,
+    left: Limbs,
+}
+
+impl LadderScratch {
+    /// Returns intermediate values of zero.
+    pub fn new(avx2: Avx2) -> Self {
+        let zero = FieldElementX4::from_limbs(&[[0; 16]; 4], avx2).0;
+        Self {
+            abdc: zero,
+            abab: zero,
+            products: zero,
+            h: zero,
+            factors: zero,
+            squares: zero,
+            left: zero,
+        }
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for LadderScratch {
+    fn zeroize(&mut self) {
+        let Self {
+            abdc,
+            abab,
+            products,
+            h,
+            factors,
+            squares,
+            left,
+        } = self;
+        for value in [abdc, abab, products, h, factors, squares, left] {
+            value.zeroize();
+        }
     }
 }
 
@@ -358,12 +408,11 @@ fn column_sqr_second_pair<const J: usize>(halves: &[Lanes; 8], sum_columns: &[La
     ]
 }
 
-/// Returns the limbs of a product from its columns.
+/// Sets `c` to the limbs of a product from its columns.
 #[target_feature(enable = "avx2")]
 #[inline]
-fn carry_columns(columns: &[Column; 8]) -> Limbs {
+fn carry_columns(c: &mut Limbs, columns: &[Column; 8]) {
     let mask = splat(MASK);
-    let mut c = [[_mm256_setzero_si256(); 8]; 2];
     let (mut accum0, mut accum1) = (_mm256_setzero_si256(), _mm256_setzero_si256());
 
     // An intermediate value of an accumulator may be negative, so they wrap.
@@ -391,13 +440,12 @@ fn carry_columns(columns: &[Column; 8]) -> Limbs {
 
     c[1][1] = _mm256_add_epi64(c[1][1], _mm256_srli_epi64::<28>(accum0));
     c[0][1] = _mm256_add_epi64(c[0][1], _mm256_srli_epi64::<28>(accum1));
-    c
 }
 
-/// Returns `a * b` with limbs below `2^28`, and limbs 1 and 9 below `2^29`, for limbs below
+/// Sets `c` to `a * b` with limbs below `2^28`, and limbs 1 and 9 below `2^29`, for limbs below
 /// [`HEADROOM`] times [`REDUCED`].
 #[target_feature(enable = "avx2")]
-fn mul(a: &Limbs, b: &Limbs) -> Limbs {
+fn mul(c: &mut Limbs, a: &Limbs, b: &Limbs) {
     debug_assert!(is_below(a, HEADROOM * REDUCED) && is_below(b, HEADROOM * REDUCED));
     let low = mul8(&a[0], &b[0]);
     let high = mul8(&a[1], &b[1]);
@@ -409,13 +457,13 @@ fn mul(a: &Limbs, b: &Limbs) -> Limbs {
             [low[j + 8], high[j + 8], sum[j + 8]],
         ];
     }
-    carry_columns(&columns)
+    carry_columns(c, &columns);
 }
 
-/// Returns `a * a` in lanes 2 and 3, for limbs below [`HEADROOM`] times [`REDUCED`], by the
+/// Sets `c` to `a * a` in lanes 2 and 3, for limbs below [`HEADROOM`] times [`REDUCED`], by the
 /// arrangement of Nath and Sarkar, section 6. Lanes 0 and 1 hold no value of use.
 #[target_feature(enable = "avx2")]
-fn sqr_second_pair(a: &Limbs) -> Limbs {
+fn sqr_second_pair(c: &mut Limbs, a: &Limbs) {
     debug_assert!(is_below(a, HEADROOM * REDUCED));
     let aa = fold(a);
     let (mut halves, mut sums) = (aa, aa);
@@ -437,7 +485,7 @@ fn sqr_second_pair(a: &Limbs) -> Limbs {
         dot_sqr(&sums, 0, 6),
         dot_sqr(&sums, 0, 7),
     ];
-    carry_columns(&[
+    let columns = [
         column_sqr_second_pair::<0>(&halves, &sum_columns),
         column_sqr_second_pair::<1>(&halves, &sum_columns),
         column_sqr_second_pair::<2>(&halves, &sum_columns),
@@ -446,7 +494,8 @@ fn sqr_second_pair(a: &Limbs) -> Limbs {
         column_sqr_second_pair::<5>(&halves, &sum_columns),
         column_sqr_second_pair::<6>(&halves, &sum_columns),
         column_sqr_second_pair::<7>(&halves, &sum_columns),
-    ])
+    ];
+    carry_columns(c, &columns);
 }
 
 /// Exchanges lanes 0 and 1 with lanes 2 and 3 where the bits of `mask` are set.
@@ -497,15 +546,14 @@ fn blend_pairs(b: &Limbs, d: &Limbs) -> Limbs {
     c
 }
 
-/// Returns `a * w + b` in lanes 0 and 1 and `a * w + d` in lanes 2 and 3, with limbs of at
+/// Sets `c` to `a * w + b` in lanes 0 and 1 and `a * w + d` in lanes 2 and 3, with limbs of at
 /// most `2^28`, for lanes of `w` below `2^16`, reduced limbs of `a` and limbs of `b` and `d` of
 /// at most `2^29 - 4`.
 #[target_feature(enable = "avx2")]
 #[inline]
-fn mulw_add(a: &Limbs, w: Lanes, b: &Limbs, d: &Limbs) -> Limbs {
+fn mulw_add(c: &mut Limbs, a: &Limbs, w: Lanes, b: &Limbs, d: &Limbs) {
     debug_assert!(is_below(a, REDUCED) && is_below(&blend_pairs(b, d), 2 * MASK - 1));
     let mask = splat(MASK);
-    let mut c = [[_mm256_setzero_si256(); 8]; 2];
     let (mut accum0, mut accum8) = (_mm256_setzero_si256(), _mm256_setzero_si256());
     for i in 0..8 {
         let low = _mm256_blend_epi32::<0xf0>(b[0][i], d[0][i]);
@@ -525,39 +573,47 @@ fn mulw_add(a: &Limbs, w: Lanes, b: &Limbs, d: &Limbs) -> Limbs {
     accum8 = _mm256_add_epi64(accum8, c[0][0]);
     c[0][0] = _mm256_and_si256(accum8, mask);
     c[0][1] = _mm256_add_epi64(c[0][1], _mm256_srli_epi64::<28>(accum8));
-    debug_assert!(is_below(&c, (1 << 28) + 1));
-    c
+    debug_assert!(is_below(c, (1 << 28) + 1));
 }
 
-/// Returns the state after a step of the ladder, by Algorithm 8 of Nath and Sarkar.
+/// Sets `a` to the state after a step of the ladder, by Algorithm 8 of Nath and Sarkar.
 #[target_feature(enable = "avx2")]
-fn ladder_step(a: &Limbs, base: &Limbs) -> Limbs {
+fn ladder_step(a: &mut Limbs, base: &Limbs, scratch: &mut LadderScratch) {
     debug_assert!(store(base).iter().take(2).flatten().all(|limb| *limb == 0));
+    let LadderScratch {
+        abdc,
+        abab,
+        products,
+        h,
+        factors,
+        squares,
+        left,
+    } = scratch;
     // BINSEC rejects `vblendps` and `vpermpd`. LLVM emits them for a lane move unless an integer
     // addition in the same loop takes or makes its value. So the copy of step 4 follows the addition
     // of step 2, the blend of step 15 sits in the addition of step 13, and step 9 is an addition.
     let low = i64::from(u32::MAX);
-    // A, B, D, C of RFC 7748, section 5, and A, B, A, B: steps 2 to 5.
+    // A, B, D, C of RFC 7748, section 5, and A, B, A, B: steps 2 to 5. The sums before their
+    // reduction stay out of `scratch`, where storing them slows X448 by 3% or more.
     let [sums, copies] = hadamard(a, _mm256_set1_epi64x(-1), _mm256_set_epi64x(0, low, low, 0));
-    let abdc = weak_reduce(&sums);
-    let abab = weak_reduce(&copies);
+    *abdc = weak_reduce(&sums);
+    *abab = weak_reduce(&copies);
     // AA, BB, DA, CB, and BB, E, DA + CB, DA - CB: steps 6 to 8.
-    let products = mul(&abdc, &abab);
+    mul(products, abdc, abab);
     let keep = _mm256_set_epi64x(-1, -1, -1, 0);
     let negate = _mm256_set_epi64x(low, 0, low, 0);
-    let [sums, _] = hadamard(&products, keep, negate);
-    let h = weak_reduce(&sums);
+    let [sums, _] = hadamard(products, keep, negate);
+    *h = weak_reduce(&sums);
     // BB, E, 1, x_1: steps 9 to 11.
     let keep = _mm256_set_epi64x(0, 0, -1, -1);
-    let mut factors = [[_mm256_setzero_si256(); 8]; 2];
     for (k, half) in h.iter().enumerate() {
         for (j, limb) in half.iter().enumerate() {
             factors[k][j] = _mm256_add_epi32(_mm256_and_si256(*limb, keep), base[k][j]);
         }
     }
     // AA, BB + a24 * E, (DA + CB)^2, (DA - CB)^2: steps 12 to 15.
-    let squares = sqr_second_pair(&h);
+    sqr_second_pair(squares, h);
     let w = _mm256_set_epi64x(0, 0, A24.into(), 0);
-    let left = mulw_add(&h, w, &products, &squares);
-    mul(&left, &factors)
+    mulw_add(left, h, w, products, squares);
+    mul(a, left, factors);
 }

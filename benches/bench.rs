@@ -72,7 +72,7 @@ fn field(c: &mut Criterion) {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn field_x4(c: &mut Criterion) {
-    use cx448::field::avx2::{Avx2, FieldElementX4};
+    use cx448::field::avx2::{Avx2, FieldElementX4, LadderScratch};
     use subtle::Choice;
 
     let Some(avx2) = Avx2::detect() else {
@@ -108,10 +108,12 @@ fn field_x4(c: &mut Criterion) {
     });
     let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
     let base = FieldElementX4::new(&[zero, zero, one, b[3]], avx2);
+    let mut scratch = LadderScratch::new(avx2);
     group.bench_function("ladder step, four-way", |bench| {
         let mut x = a4;
         bench.iter(|| {
-            x = black_box(x).ladder_step(&base);
+            x = black_box(x);
+            x.ladder_step(&base, &mut scratch);
             x
         });
     });
@@ -121,7 +123,8 @@ fn field_x4(c: &mut Criterion) {
         bench.iter(|| {
             bit ^= 1;
             x.cond_swap_pairs(Choice::from(black_box(bit)));
-            x = black_box(x).ladder_step(&base);
+            x = black_box(x);
+            x.ladder_step(&base, &mut scratch);
             x
         });
     });

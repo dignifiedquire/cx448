@@ -22,7 +22,7 @@ use core::{array, fmt, hint};
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-use crate::field::avx2::{Avx2, FieldElementX4};
+use crate::field::avx2::{Avx2, FieldElementX4, LadderScratch};
 use crate::{
     field::{FieldElement, InverseSquareRoot, SER_BYTES},
     scalar::{RecodedScalar, SCALAR_BITS, SCALAR_LIMBS, Scalar, Word, lattice},
@@ -1640,6 +1640,7 @@ fn decaf_x448_avx2(
     let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
     let mut ladder_base = FieldElementX4::new(&[zero, zero, one, x1], avx2);
     let mut state = FieldElementX4::new(&[one, zero, x1, one], avx2);
+    let mut scratch = LadderScratch::new(avx2);
 
     let mut swap = Choice::from(0);
 
@@ -1657,7 +1658,7 @@ fn decaf_x448_avx2(
 
         state.cond_swap_pairs(swap ^ k_t);
         swap = k_t;
-        state = state.ladder_step(&ladder_base);
+        state.ladder_step(&ladder_base, &mut scratch);
     }
 
     state.cond_swap_pairs(swap);
@@ -1667,7 +1668,7 @@ fn decaf_x448_avx2(
     let out = XCoordinate(x1.serialize());
     let nz = !x1.eq(&FieldElement::ZERO);
 
-    decaf_bzero!(x1, x2, z2, x3, z3, ladder_base, state);
+    decaf_bzero!(x1, x2, z2, x3, z3, ladder_base, state, scratch);
     CtOption::new(out, nz)
 }
 
