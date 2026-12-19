@@ -132,11 +132,11 @@ command = "cargo"
 args = ["deny", "--locked", "--all-features", "check", "-D", "warnings"]
 
 # Analyses the compiled code of every operation on secrets for constant time. Needs
-# cargo-checkct and BINSEC, and takes minutes, so it is not part of `check`.
+# ctverify, cargo-checkct and BINSEC, and takes minutes, so it is not part of `check`.
 [tasks.checkct]
 clear = true
-command = "cargo-checkct"
-args = ["run", "--dir", ".", "--timeout", "120", "--jobs", "${CHECKCT_JOBS}", "--checks", "control-flow,memory-access,dividend,divisor"]
+command = "cargo"
+args = ["ctverify", "run", "--dir", ".", "--timeout", "120", "--jobs", "${CHECKCT_JOBS}", "--checks", "control-flow,memory-access,dividend,divisor"]
 
 # Runs the x86-64 probes of `checkct` again on a processor with AVX2, so that they enter the
 # code run-time detection selects. Needs BINSEC and the scripts `checkct` wrote.

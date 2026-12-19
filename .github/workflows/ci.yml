@@ -239,14 +239,15 @@ jobs:
       - run: cargo make no-std
 
   # The analysis of `cargo make checkct`, with the same arguments, then `cargo make
-  # checkct-avx2`. The action brings cargo-checkct and BINSEC.
+  # checkct-avx2`. The action brings ctverify, cargo-checkct and BINSEC.
   checkct:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: Ledger-Donjon/cargo-checkct@07b8c87a650aaa132278ec3d78f5738177719233
+      # The repository names its commits by SHA-256, which zizmor does not accept as a pin.
+      - uses: RustCrypto/ctverify@9f7a562ca5fd254897fb49dacd4b710614b25b6ef30784d7eb6e2d0910722ca5 # zizmor: ignore[unpinned-uses] master
         with:
           directory: .
           timeout: 120
