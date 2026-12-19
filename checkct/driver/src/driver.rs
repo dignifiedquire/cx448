@@ -1,6 +1,8 @@
 use core::hint::black_box;
 
 use checkct_macros::checkct;
+#[cfg(target_arch = "x86_64")]
+use cx448::field::avx2::{Avx2, FieldElementX4};
 use cx448::{
     CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
     eddsa::{
@@ -33,6 +35,31 @@ fn public_bytes<const N: usize>() -> [u8; N] {
 
 fn secret_field_element() -> FieldElement {
     FieldElement::deserialize_reduce(&secret_bytes())
+}
+
+/// Returns four secret field elements side by side, or none without AVX2.
+#[cfg(target_arch = "x86_64")]
+fn secret_field_elements() -> Option<FieldElementX4> {
+    let elements = [
+        secret_field_element(),
+        secret_field_element(),
+        secret_field_element(),
+        secret_field_element(),
+    ];
+    Avx2::detect().map(|avx2| FieldElementX4::new(&elements, avx2))
+}
+
+/// Returns 0, 0, 1 and a secret `x_1` side by side, the base of a ladder step, or none without
+/// AVX2.
+#[cfg(target_arch = "x86_64")]
+fn secret_ladder_base() -> Option<FieldElementX4> {
+    let elements = [
+        FieldElement::ZERO,
+        FieldElement::ZERO,
+        FieldElement::ONE,
+        secret_field_element(),
+    ];
+    Avx2::detect().map(|avx2| FieldElementX4::new(&elements, avx2))
 }
 
 fn secret_scalar() -> Scalar {
@@ -94,6 +121,22 @@ probe!(
 probe!(
     field_cond_neg,
     secret_field_element().cond_neg(secret_field_element().lobit())
+);
+
+#[cfg(target_arch = "x86_64")]
+probe!(
+    field_x4_ladder_step,
+    secret_field_elements()
+        .zip(secret_ladder_base())
+        .map(|(state, base)| state.ladder_step(&base))
+);
+#[cfg(target_arch = "x86_64")]
+probe!(
+    field_x4_cond_swap_pairs,
+    secret_field_elements().map(|mut a| {
+        a.cond_swap_pairs(secret_field_element().lobit());
+        a
+    })
 );
 
 probe!(scalar_add, secret_scalar().add(&secret_scalar()));

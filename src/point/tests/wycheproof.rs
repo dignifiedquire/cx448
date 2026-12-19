@@ -7,7 +7,7 @@ use alloc::vec::Vec;
 use serde::Deserialize;
 use std::fs::File;
 
-use super::super::{XCoordinate, XPrivateKey, decaf_x448};
+use super::{backends, x448_on};
 
 #[derive(Deserialize)]
 struct TestFile {
@@ -75,15 +75,20 @@ fn x448_agrees_with_wycheproof() {
         };
         assert_ne!(test.result, ExpectedResult::Invalid, "tcId {}", test.id);
 
-        let shared: Option<XCoordinate> =
-            decaf_x448(&XCoordinate(public), &XPrivateKey(private)).into();
-        let shared = shared.map(|shared| shared.0);
-        assert_eq!(
-            shared.is_none(),
-            test.flags.contains(&Flag::ZeroSharedSecret),
-            "tcId {}",
-            test.id
-        );
-        assert_eq!(shared.unwrap_or([0; 56]).as_slice(), test.shared, "tcId {}", test.id);
+        for backend in backends() {
+            let shared = x448_on(backend, &public, &private);
+            assert_eq!(
+                shared.is_none(),
+                test.flags.contains(&Flag::ZeroSharedSecret),
+                "tcId {} {backend:?}",
+                test.id
+            );
+            assert_eq!(
+                shared.unwrap_or([0; 56]).as_slice(),
+                test.shared,
+                "tcId {} {backend:?}",
+                test.id
+            );
+        }
     }
 }

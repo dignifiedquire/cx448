@@ -16,7 +16,7 @@ clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
 '''
 
 [tasks.format-check]
@@ -24,7 +24,7 @@ clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all --check -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
 '''
 
 [tasks.clippy]
@@ -137,6 +137,13 @@ args = ["deny", "--locked", "--all-features", "check", "-D", "warnings"]
 clear = true
 command = "cargo-checkct"
 args = ["run", "--dir", ".", "--timeout", "120", "--jobs", "${CHECKCT_JOBS}", "--checks", "control-flow,memory-access,dividend,divisor"]
+
+# Runs the x86-64 probes of `checkct` again on a processor with AVX2, so that they enter the
+# code run-time detection selects. Needs BINSEC and the scripts `checkct` wrote.
+[tasks.checkct-avx2]
+clear = true
+command = "sh"
+args = ["checkct/avx2.sh", "120", "control-flow,memory-access,dividend,divisor"]
 
 # Audits the GitHub workflows, with the rules of .github/zizmor.yaml. It names the
 # directory, because some versions of zizmor also audit the workflows of submodules.

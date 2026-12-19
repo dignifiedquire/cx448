@@ -77,6 +77,7 @@ the scalars act as a field on a group of prime order only.
 - 2026-12-16: an Ed448 verifying key keeps its decoded point, as the keys of [ed25519-dalek] do.
 - 2026-12-16: the field inversion on 64-bit targets is a constant-time binary GCD, where libdecaf raises to a power.
 - 2026-12-16: Ed448 verification checks its equation with scalars of half the length, where libdecaf multiplies by two full scalars.
+- 2026-12-18: X448 runs its ladder on four field elements at once in AVX2 registers when the processor has AVX2, where libdecaf runs it on one at a time.
 
 ## Research
 

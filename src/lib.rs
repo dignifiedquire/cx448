@@ -1,6 +1,6 @@
 #![no_std]
 #![doc = include_str!("../README.md")]
-#![forbid(unsafe_code)]
+#![deny(unsafe_code)]
 
 /// Declares a module that only the `hazmat` feature makes public.
 macro_rules! hazmat_mod {

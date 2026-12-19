@@ -141,6 +141,44 @@ row(
     )
     and "limbs[8] = MASK - 1;" in rust("field/arch_32.rs"),
 )
+NS20 = "Nath, Sarkar 2020 [NS20]"
+ARCH_32 = read(LIBDECAF / "p448" / "arch_32" / "f_impl.h")
+row(
+    "HEADROOM",
+    "field/avx2.rs",
+    "2 unreduced additions before a multiplication, as in `arch_32`, whose operations each lane runs",
+    f"libdecaf `p448/arch_32/f_impl.h`, `GF_HEADROOM`; {NS20}, section 6, remark 3: two more bits in "
+    "every limb overflow the multiplication",
+    number("field/avx2.rs", "HEADROOM") == 2 and "#define GF_HEADROOM 2" in ARCH_32,
+)
+row(
+    "REDUCED",
+    "field/avx2.rs",
+    "2^28 + 2^4, above every limb after a weak reduction",
+    "libdecaf `p448/arch_32/f_impl.h`, `gf_weak_reduce`: the low 28 bits of a limb plus the top 4 bits "
+    "of a limb of 32 bits",
+    squash(declaration("field/avx2.rs", "REDUCED")) == "(1<<28)+(1<<4)"
+    and "a->limb[i] = (a->limb[i] & mask) + (a->limb[i-1]>>28);" in ARCH_32,
+)
+NS20_TEXT = squash(
+    __import__("subprocess").run(
+        ["pdftotext", "-layout", str(PAPERS / "nath-sarkar-2020-4way-ladder.pdf"), "-"],
+        capture_output=True,
+        text=True,
+        check=True,
+    ).stdout
+)
+row(
+    "A24",
+    "field/avx2.rs",
+    "(A + 2) / 4 = 39082, the constant of the ladder step with BB in place of AA",
+    f"{NS20}, section 3, with A = 156326 of section 2; RFC 7748, section 4.2, gives the same A",
+    squash(declaration("field/avx2.rs", "A24")) == "(156_326+2)/4"
+    and (156326 + 2) // 4 == 39082
+    and "A=156326andB=1" in NS20_TEXT
+    and "Theladderalgorithmusestheconstant(A+2)/4" in NS20_TEXT
+    and "A  156326" in RFC7748,
+)
 MMSV26 = "Mahboubi, Melquiond, Strub, Vallejos Parada 2026 [MMSV26]"
 row(
     "INNER",
@@ -628,6 +666,44 @@ row(
 )
 
 ASSUMPTIONS = [
+    (
+        "The columns of the vector multiplication fit 64 bits for operands within `HEADROOM`.",
+        "field/avx2.rs, `mul`, `sqr`, `sqr_second_pair`",
+        "libdecaf `p448/arch_32/f_impl.h`, `GF_HEADROOM`: each lane holds the values of `gf_mul` of "
+        f"`arch_32`. {NS20}, appendix A, states the bound for limbs of 28 bits. The tests compare every "
+        "limb with `arch_32`, also with every limb of both operands at the bound.",
+        "#define GF_HEADROOM 2" in ARCH_32,
+    ),
+    (
+        "The sums of four limbs in the second Karatsuba step of the vector multiplication fit 32 bits.",
+        "field/avx2.rs, `mul8`",
+        "Not stated by a source. A limb within `HEADROOM` is below 2 * (2^28 + 2^4), and four of them "
+        "add up to less than 2^31 + 2^7. hp-ecc-vec `src/eltfp448_4w_redradix.c`, `mul_karat_8x8`, "
+        "adds the same limbs and states no bound. The tests compare every limb with `arch_32`, also with "
+        "every limb of both operands at the bound.",
+        4 * 2 * (2**28 + 2**4) == 2**31 + 2**7 < 2**32,
+    ),
+    (
+        "In the vector ladder step, a product plus (A + 2) / 4 times a reduced limb fits 64 bits, and "
+        "the carry chain after it leaves limbs of at most 2^28.",
+        "field/avx2.rs, `mulw_add`",
+        "Not stated by a source. The sum is below 2^29 + 2^16 * (2^28 + 2^4) < 2^45, so that a carry "
+        "is at most 2^17, and the last steps of libdecaf `p448/arch_32/f_impl.c`, `gf_mulw_unsigned`, "
+        "add a carry of at most 1 to limbs 1 and 9. A debug assertion checks the result, and the tests "
+        "run the largest limbs.",
+        2**29 + 2**16 * (2**28 + 2**4) < 2**45
+        and (2**45 + 2**17) >> 28 <= 2**17
+        and (2**17 + 2**17 + 2**28 - 1) >> 28 <= 1
+        and 39082 < 2**16,
+    ),
+    (
+        "A subtraction biased by 2p does not go below zero for a subtrahend with limbs up to 2^29 - 4.",
+        "field/avx2.rs, `sub_nr`",
+        "Not stated by a source. libdecaf `include/field.h`, `gf_sub_nr`, biases by 2p, whose smallest "
+        "limb is 2^29 - 4. A debug assertion checks the subtrahend, and the tests subtract the largest "
+        "limbs and a product of the largest operands from zero.",
+        2 * (2**28 - 1) - 2 == 2**29 - 4 >= 2**28 + 2**4 - 1,
+    ),
     (
         "The reduction ends for every scalar k below l, with c0 = c1 * k modulo l and c0^2 + c1^2 below 2^447.",
         "scalar/lattice.rs, `split_non_secret`",

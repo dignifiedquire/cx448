@@ -503,8 +503,12 @@ What the reference libraries do, from the source:
 ### [NS20] Nath, Sarkar, "Efficient 4-way vectorizations of the Montgomery ladder" (2020)
 
 - Venue: IEEE Transactions on Computers 2022 (per a repository listing, not confirmed). IACR ePrint 2020/378 (number confirmed).
-- Status: NOT DOWNLOADED. ePrint only for open access. Manual URL: https://eprint.iacr.org/2020/378.pdf
-- Notes: abstract only. Two 4-way ladder algorithms, one for variable base and one for fixed base, with implementations for both Curve25519 and Curve448. This is the only paper found that reports a 4-way AVX2 ladder for Curve448. Obtain it before any SIMD work.
+- Source URL: https://eprint.iacr.org/2020/378.pdf (fetched by hand, ePrint forbids automated download)
+- Local file: `papers/nath-sarkar-2020-4way-ladder.pdf`, SHA-256 `5e38f355475858aa2e4605f05d49c4ab869745030ce8412bc473aff681526acd`
+- Verified: 24 pages. Sections 3 to 7 and appendix A were read on 2026-12-16 from a text extraction.
+- Notes: Two 4-way ladder algorithms, one for variable base and one for fixed base, with implementations for both Curve25519 and Curve448. Section 4, equation (6), represents an element of the 448-bit field by 16 limbs of 28 bits. Appendix A gives the multiplication: one Karatsuba step with three schoolbook products of 8 limbs, 192 limb products, equation (14) for the 16 columns, and a carry chain that leaves one bit extra in limbs 1 and 9. Section 4 names the interleaved chains. Section 6 gives the ladder step as Algorithm 8: two vector multiplications, one vector squaring, one unreduced multiplication by a constant and two Hadamard steps. Its remark 3 states that two more bits in every limb overflow the multiplication for Curve448, and that three more bits in limbs 7 and 15 alone do not. The squaring of the step needs only two of four lanes and is done with 56 `vpmuludq` in place of 108. Table 2 gives X448 with a variable base at 441,715 cycles on Haswell and 357,095 on Skylake, in assembly, against 518,467 and 421,211 for the two-way code of [FLD19] and 720,698 and 536,362 for the scalar code of [OLHFR17]. Table 3 gives the fixed base at 381,417 and 317,778.
+- Implemented in: none of the reference libraries. The authors' assembly was not obtained.
+- Used in cx448: `src/field/avx2.rs` takes the limb form, and cites remark 3 and appendix A for its bounds. Each lane runs the multiplication of libdecaf's `arch_32`, which is the method of appendix A with the interleaved chains.
 
 ### [ABMB23] Anastasova, Azarderakhsh, Mozaffari Kermani, Beshaj, "Time-efficient finite field microarchitecture design for Curve448 and Ed448 on Cortex-M4" (2023)
 

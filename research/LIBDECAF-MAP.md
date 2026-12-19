@@ -28,38 +28,38 @@ The field of integers modulo `p = 2^448 - 2^224 - 1`.  The functions follow `fie
 | Line | Function | libdecaf |
 |---:|---|---|
 | 30 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 87 | `literal` | none, Rust only |
-| 92 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
-| 103 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
-| 129 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
-| 134 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
-| 140 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
-| 145 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
-| 150 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
-| 160 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
-| 165 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
-| 170 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
-| 182 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
-| 188 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
-| 194 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
-| 229 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
-| 234 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
-| 243 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
-| 253 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
-| 260 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
-| 265 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
-| 270 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
-| 275 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 282 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
-| 288 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
-| 297 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
-| 319 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 325 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
-| 336 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
-| 365 | `default` | none, Rust only |
-| 371 | `conditional_select` | none, Rust only |
-| 378 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
-| 390 | `zeroize` | none, Rust only |
+| 94 | `literal` | none, Rust only |
+| 99 | `weak_reduce` | `gf_weak_reduce`, `src/p448/arch_ref64/f_impl.h:30` |
+| 110 | `strong_reduce` | `gf_strong_reduce`, `filled/p448/f_generic.c:76` |
+| 136 | `add` | `gf_add`, `filled/p448/f_generic.c:117` |
+| 141 | `sub` | `gf_sub`, `filled/p448/f_generic.c:110` |
+| 147 | `add_nr` | `gf_add_nr`, a macro for `gf_add_RAW`, `src/include/field.h:39` |
+| 152 | `sub_nr` | `gf_sub_nr`, `src/include/field.h:42` |
+| 157 | `subx_nr` | `gf_subx_nr`, `src/include/field.h:49` |
+| 167 | `mul` | `gf_mul`, `src/p448/arch_ref64/f_impl.c:7` |
+| 172 | `sqr` | `gf_sqr`, `src/p448/arch_ref64/f_impl.c:192` |
+| 177 | `sqrn` | `gf_sqrn`, `src/include/field.h:18` |
+| 189 | `mulw_unsigned` | `gf_mulw_unsigned`, `src/p448/arch_ref64/f_impl.c:168` |
+| 195 | `mulw` | `gf_mulw`, `src/include/field.h:56` |
+| 201 | `isr` | `gf_isr`, `src/p448/f_arithmetic.c:13` |
+| 236 | `invert` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131` |
+| 241 | `invert_fermat` | `gf_invert`, `filled/ed448goldilocks/decaf.c:131`. `invert` itself is a binary GCD on 64-bit targets, see `src/field/gcd.rs` |
+| 250 | `eq` | `gf_eq`, `filled/p448/f_generic.c:123` |
+| 260 | `lobit` | `gf_lobit`, `filled/p448/f_generic.c:47` |
+| 267 | `mul_qnr` | `gf_mul_qnr`, `src/include/field.h:83` |
+| 272 | `div_qnr` | `gf_div_qnr`, `src/include/field.h:94` |
+| 277 | `cond_sel` | `gf_cond_sel`, `src/include/field.h:66` |
+| 282 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 289 | `cond_neg` | `gf_cond_neg`, `src/include/field.h:71` |
+| 295 | `cond_swap` | `gf_cond_swap`, `src/include/field.h:79` |
+| 304 | `serialize` | `gf_serialize`, `filled/p448/f_generic.c:27` |
+| 326 | `deserialize` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 332 | `deserialize_reduce` | `gf_deserialize` with its result ignored, `filled/p448/f_generic.c:55` |
+| 343 | `deserialize_with_flag` | `gf_deserialize`, `filled/p448/f_generic.c:55` |
+| 372 | `default` | none, Rust only |
+| 378 | `conditional_select` | none, Rust only |
+| 385 | `conditional_swap` | `constant_time_cond_swap`, `src/include/constant_time.h:62` |
+| 397 | `zeroize` | none, Rust only |
 
 ### `src/field/arch_ref64.rs`
 
@@ -158,70 +158,73 @@ Points of the twisted Edwards curve `-x^2 + y^2 = 1 + d * x^2 * y^2` with `d = -
 
 | Line | Function | libdecaf |
 |---:|---|---|
-| 87 | `fmt` | none, Rust only |
-| 195 | `skip_if` | the `before_double` argument |
-| 215 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
-| 223 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
-| 243 | `default` | none, Rust only |
-| 249 | `conditional_select` | none, Rust only |
-| 270 | `recode_wnaf` | `recode_wnaf`, `filled/ed448goldilocks/decaf.c:1439` |
-| 334 | `constant_time_insert` | `constant_time_insert`, `src/include/constant_time.h:194` |
-| 341 | `fixed_window` | the code under `Fetch another block of bits`, `filled/ed448goldilocks/decaf.c:565` |
-| 358 | `gf_batch_invert` | `gf_batch_invert`, `filled/ed448goldilocks/decaf.c:866` |
-| 377 | `batch_normalize_niels` | `batch_normalize_niels`, `filled/ed448goldilocks/decaf.c:891` |
-| 398 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 408 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 423 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 439 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 448 | `word_is_zero` | `word_is_zero`, `src/include/arch_ref64/arch_intrinsics.h:11` |
-| 458 | `constant_time_lookup` | `constant_time_lookup`, `src/include/constant_time.h:135` |
-| 511 | `deisogenize` | `deisogenize`, `filled/ed448goldilocks/decaf.c:146`, `filled/ed448goldilocks/decaf.c:156`, `filled/ed448goldilocks/elligator.c:29` |
-| 545 | `point_encode` | `point_encode`, `filled/ed448goldilocks/decaf.c:244` |
-| 552 | `point_decode` | `point_decode`, `filled/ed448goldilocks/decaf.c:250` |
-| 609 | `point_sub` | `point_sub`, `filled/ed448goldilocks/decaf.c:303` |
-| 638 | `point_add` | `point_add`, `filled/ed448goldilocks/decaf.c:335` |
-| 667 | `double_in_place` | `point_double_internal` called with `p == q`, `filled/ed448goldilocks/decaf.c:368` |
-| 692 | `point_double_internal` | `point_double_internal`, `filled/ed448goldilocks/decaf.c:368` |
-| 699 | `point_double` | `point_double`, `filled/ed448goldilocks/decaf.c:391` |
-| 704 | `point_negate` | `point_negate`, `filled/ed448goldilocks/decaf.c:395` |
-| 713 | `pt_to_pniels` | `pt_to_pniels`, `filled/ed448goldilocks/decaf.c:415` |
-| 723 | `pniels_to_pt` | `pniels_to_pt`, `filled/ed448goldilocks/decaf.c:425` |
-| 734 | `niels_to_pt` | `niels_to_pt`, `filled/ed448goldilocks/decaf.c:439` |
-| 745 | `add_niels_to_pt` | `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
-| 751 | `add_scaled_niels` | the body of `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
-| 776 | `sub_niels_from_pt` | `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
-| 782 | `sub_scaled_niels` | the body of `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
-| 807 | `add_pniels_to_pt` | `add_pniels_to_pt`, `filled/ed448goldilocks/decaf.c:494` |
-| 812 | `sub_pniels_from_pt` | `sub_pniels_from_pt`, `filled/ed448goldilocks/decaf.c:506` |
-| 818 | `prepare_fixed_window` | `prepare_fixed_window`, `filled/ed448goldilocks/decaf.c:518` |
-| 833 | `point_scalarmul` | `point_scalarmul`, `filled/ed448goldilocks/decaf.c:540` |
-| 883 | `point_double_scalarmul` | `point_double_scalarmul`, `filled/ed448goldilocks/decaf.c:601` |
-| 944 | `point_dual_scalarmul` | `point_dual_scalarmul`, `filled/ed448goldilocks/decaf.c:679` |
-| 1005 | `point_debugging_torque` | `point_debugging_torque`, `filled/ed448goldilocks/decaf.c:828` |
-| 1015 | `point_debugging_pscale` | `point_debugging_pscale`, `filled/ed448goldilocks/decaf.c:847` |
-| 1028 | `precompute` | `precompute`, `filled/ed448goldilocks/decaf.c:918` |
-| 1100 | `precomputed_scalarmul` | `precomputed_scalarmul`, `filled/ed448goldilocks/decaf.c:993` |
-| 1146 | `point_cond_sel` | `point_cond_sel`, `filled/ed448goldilocks/decaf.c:1040` |
-| 1152 | `direct_scalarmul` | `direct_scalarmul`, `filled/ed448goldilocks/decaf.c:1050` |
-| 1165 | `point_mul_by_ratio_and_encode_like_eddsa` | `point_mul_by_ratio_and_encode_like_eddsa`, `filled/ed448goldilocks/decaf.c:1067` |
-| 1203 | `point_decode_like_eddsa_and_mul_by_ratio` | `point_decode_like_eddsa_and_mul_by_ratio`, `filled/ed448goldilocks/decaf.c:1160` |
-| 1261 | `point_mul_by_ratio_and_encode_like_x448` | `point_mul_by_ratio_and_encode_like_x448`, `filled/ed448goldilocks/decaf.c:1386` |
-| 1276 | `prepare_wnaf_table` | `prepare_wnaf_table`, `filled/ed448goldilocks/decaf.c:1496` |
-| 1301 | `precompute_wnafs` | `precompute_wnafs`, `filled/ed448goldilocks/decaf.c:1528`, `filled/ed448goldilocks/decaf.c:1533` |
-| 1313 | `base_double_scalarmul_non_secret` | `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552` |
-| 1396 | `base_double_scalarmul_eq_non_secret` | none. It replaces `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552`, and `point_eq` in the verification, with the scalars of `src/scalar/lattice.rs` |
-| 1408 | `eq_with_split_non_secret` | none, Rust only |
-| 1524 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
-| 1533 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
-| 1553 | `zeroize` | none, Rust only |
-| 1563 | `zeroize` | none, Rust only |
-| 1570 | `zeroize` | none, Rust only |
-| 1578 | `zeroize` | none, Rust only |
-| 1587 | `zeroize` | none, Rust only |
-| 1597 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
-| 1666 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
-| 1688 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
-| 1693 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
+| 89 | `fmt` | none, Rust only |
+| 197 | `skip_if` | the `before_double` argument |
+| 217 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
+| 225 | `cond_neg_niels` | `cond_neg_niels`, `filled/ed448goldilocks/decaf.c:407` |
+| 245 | `default` | none, Rust only |
+| 251 | `conditional_select` | none, Rust only |
+| 272 | `recode_wnaf` | `recode_wnaf`, `filled/ed448goldilocks/decaf.c:1439` |
+| 336 | `constant_time_insert` | `constant_time_insert`, `src/include/constant_time.h:194` |
+| 343 | `fixed_window` | the code under `Fetch another block of bits`, `filled/ed448goldilocks/decaf.c:565` |
+| 360 | `gf_batch_invert` | `gf_batch_invert`, `filled/ed448goldilocks/decaf.c:866` |
+| 379 | `batch_normalize_niels` | `batch_normalize_niels`, `filled/ed448goldilocks/decaf.c:891` |
+| 400 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 410 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 425 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 441 | `or_masked` | the loop body of `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 450 | `word_is_zero` | `word_is_zero`, `src/include/arch_ref64/arch_intrinsics.h:11` |
+| 460 | `constant_time_lookup` | `constant_time_lookup`, `src/include/constant_time.h:135` |
+| 513 | `deisogenize` | `deisogenize`, `filled/ed448goldilocks/decaf.c:146`, `filled/ed448goldilocks/decaf.c:156`, `filled/ed448goldilocks/elligator.c:29` |
+| 547 | `point_encode` | `point_encode`, `filled/ed448goldilocks/decaf.c:244` |
+| 554 | `point_decode` | `point_decode`, `filled/ed448goldilocks/decaf.c:250` |
+| 611 | `point_sub` | `point_sub`, `filled/ed448goldilocks/decaf.c:303` |
+| 640 | `point_add` | `point_add`, `filled/ed448goldilocks/decaf.c:335` |
+| 669 | `double_in_place` | `point_double_internal` called with `p == q`, `filled/ed448goldilocks/decaf.c:368` |
+| 694 | `point_double_internal` | `point_double_internal`, `filled/ed448goldilocks/decaf.c:368` |
+| 701 | `point_double` | `point_double`, `filled/ed448goldilocks/decaf.c:391` |
+| 706 | `point_negate` | `point_negate`, `filled/ed448goldilocks/decaf.c:395` |
+| 715 | `pt_to_pniels` | `pt_to_pniels`, `filled/ed448goldilocks/decaf.c:415` |
+| 725 | `pniels_to_pt` | `pniels_to_pt`, `filled/ed448goldilocks/decaf.c:425` |
+| 736 | `niels_to_pt` | `niels_to_pt`, `filled/ed448goldilocks/decaf.c:439` |
+| 747 | `add_niels_to_pt` | `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
+| 753 | `add_scaled_niels` | the body of `add_niels_to_pt`, `filled/ed448goldilocks/decaf.c:450` |
+| 778 | `sub_niels_from_pt` | `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
+| 784 | `sub_scaled_niels` | the body of `sub_niels_from_pt`, `filled/ed448goldilocks/decaf.c:472` |
+| 809 | `add_pniels_to_pt` | `add_pniels_to_pt`, `filled/ed448goldilocks/decaf.c:494` |
+| 814 | `sub_pniels_from_pt` | `sub_pniels_from_pt`, `filled/ed448goldilocks/decaf.c:506` |
+| 820 | `prepare_fixed_window` | `prepare_fixed_window`, `filled/ed448goldilocks/decaf.c:518` |
+| 835 | `point_scalarmul` | `point_scalarmul`, `filled/ed448goldilocks/decaf.c:540` |
+| 885 | `point_double_scalarmul` | `point_double_scalarmul`, `filled/ed448goldilocks/decaf.c:601` |
+| 946 | `point_dual_scalarmul` | `point_dual_scalarmul`, `filled/ed448goldilocks/decaf.c:679` |
+| 1007 | `point_debugging_torque` | `point_debugging_torque`, `filled/ed448goldilocks/decaf.c:828` |
+| 1017 | `point_debugging_pscale` | `point_debugging_pscale`, `filled/ed448goldilocks/decaf.c:847` |
+| 1030 | `precompute` | `precompute`, `filled/ed448goldilocks/decaf.c:918` |
+| 1102 | `precomputed_scalarmul` | `precomputed_scalarmul`, `filled/ed448goldilocks/decaf.c:993` |
+| 1148 | `point_cond_sel` | `point_cond_sel`, `filled/ed448goldilocks/decaf.c:1040` |
+| 1154 | `direct_scalarmul` | `direct_scalarmul`, `filled/ed448goldilocks/decaf.c:1050` |
+| 1167 | `point_mul_by_ratio_and_encode_like_eddsa` | `point_mul_by_ratio_and_encode_like_eddsa`, `filled/ed448goldilocks/decaf.c:1067` |
+| 1205 | `point_decode_like_eddsa_and_mul_by_ratio` | `point_decode_like_eddsa_and_mul_by_ratio`, `filled/ed448goldilocks/decaf.c:1160` |
+| 1263 | `point_mul_by_ratio_and_encode_like_x448` | `point_mul_by_ratio_and_encode_like_x448`, `filled/ed448goldilocks/decaf.c:1386` |
+| 1278 | `prepare_wnaf_table` | `prepare_wnaf_table`, `filled/ed448goldilocks/decaf.c:1496` |
+| 1303 | `precompute_wnafs` | `precompute_wnafs`, `filled/ed448goldilocks/decaf.c:1528`, `filled/ed448goldilocks/decaf.c:1533` |
+| 1315 | `base_double_scalarmul_non_secret` | `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552` |
+| 1398 | `base_double_scalarmul_eq_non_secret` | none. It replaces `base_double_scalarmul_non_secret`, `filled/ed448goldilocks/decaf.c:1552`, and `point_eq` in the verification, with the scalars of `src/scalar/lattice.rs` |
+| 1410 | `eq_with_split_non_secret` | none, Rust only |
+| 1526 | `point_eq` | `point_eq`, `filled/ed448goldilocks/decaf.c:783` |
+| 1535 | `point_valid` | `point_valid`, `filled/ed448goldilocks/decaf.c:809` |
+| 1555 | `zeroize` | none, Rust only |
+| 1565 | `zeroize` | none, Rust only |
+| 1572 | `zeroize` | none, Rust only |
+| 1580 | `zeroize` | none, Rust only |
+| 1589 | `zeroize` | none, Rust only |
+| 1609 | `detect` | none, Rust only |
+| 1620 | `decaf_x448` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
+| 1634 | `decaf_x448_avx2` | none. On processors with AVX2 it replaces `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264`, with the four-way ladder of Nath and Sarkar on `src/field/avx2.rs` |
+| 1675 | `decaf_x448_portable` | `decaf_x448`, `filled/ed448goldilocks/decaf.c:1264` |
+| 1744 | `decaf_ed448_convert_public_key_to_x448` | `decaf_ed448_convert_public_key_to_x448`, `filled/ed448goldilocks/decaf.c:1343` |
+| 1766 | `decaf_x448_generate_key` | `decaf_x448_generate_key`, `filled/ed448goldilocks/decaf.c:1379` |
+| 1771 | `decaf_x448_derive_public_key` | `decaf_x448_derive_public_key`, `filled/ed448goldilocks/decaf.c:1406` |
 
 ### `src/elligator.rs`
 
@@ -284,6 +287,7 @@ The source is `src/ed448goldilocks/decaf_tables.c`.
 | `src/edwards/group.rs` | 61 | The traits of the `group` crate for the subgroup of prime order of Ed448-Goldilocks.  [`EdwardsPoint`](super::EdwardsPoint) has no such traits. The curve has order `4 * l`, and the scalars are integers modulo `l`, so `(p * a) * b` and `p * (a * b)` differ for a point `p` outside the subgroup. |
 | `src/edwards/subgroup.rs` | 163 | The subgroup of prime order of Ed448-Goldilocks. |
 | `src/edwards.rs` | 657 | The points of Ed448-Goldilocks, the curve `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of RFC 8032. |
+| `src/field/avx2.rs` | 755 | Four field elements side by side in AVX2 registers, the vector backend of the X448 ladder.  # Limbs  An element has sixteen limbs of 28 bits, as in `arch_32`. Limb `i` of four elements fills one register, element `k` in the low 32 bits of lane `k` of 64 bits. The high 32 bits of a lane are zero outside a multiplication. This is the representation of Nath and Sarkar, "Efficient 4-way vectorizations of the Montgomery ladder" (ePrint 2020/378), section 4, equation (6), and of hp-ecc-vec (`src/eltfp448_4w_redradix.c`, lines 35 to 56). hp-ecc-vec orders its registers as limb 0, 8, 1, 9 and so on. Here the low eight limbs come first.  # Lanes  The lanes are independent, so the type serves both published arrangements. The ladders of Nath and Sarkar (Algorithm 8) and of Hisil, Egrice and Yassi ("Fast 4 way vectorized ladder for the complete set of Montgomery curves", 2022, Figure 1) put `X2, Z2, X3, Z3` in the lanes. rind (`rind/src/low/x86_64/curve448_ifma.rs`, `tw4_double` and `tw4_add_niels`) and hp-ecc-vec (`src/edwards448.c`, lines 495 to 598) put the coordinates of one twisted Edwards point in them.  # Algorithm  Each lane holds the values of `arch_32`: `vpmuludq` is its `widemul`, and the additions of limbs wrap at 32 bits as `u32` does. The multiplication is therefore the one of libdecaf (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography Research, Inc., MIT License). It takes one Karatsuba step on `2^448 = 2^224 + 1`, with three products of eight limbs, and carries along two interleaved chains. Nath and Sarkar give the same method in appendix A, equations (8) to (14), and name the chains in section 4.  libdecaf and Nath and Sarkar compute a product of eight limbs from 64 limb products. Here a second Karatsuba step on four limbs computes it from 48, so that a multiplication takes 144 `vpmuludq` where theirs takes 192. The columns are the same modulo `2^64`. hp-ecc-vec has the same two steps (`src/eltfp448_4w_redradix.c`, `mul_karat_8x8`). The squaring computes its columns from 108 limb products, as equation (9) and section 6 of Nath and Sarkar do.  The ladder step is Algorithm 8 of Nath and Sarkar, the form of their Algorithm 1 for registers. It takes two Hadamard transforms (their Algorithms 5 and 6), two multiplications, a squaring and a multiplication by `(A + 2) / 4` (section 3). Their transforms act on two limbs in a lane of 64 bits. Here they act on one, and the weak reduction of libdecaf takes the place of their shorter chain. The multiplication by the constant adds the products of their step 13 before it carries. Its chain is their `Reduce2` and the one of `gf_mulw_unsigned` of libdecaf (`arch_32/f_impl.c`).  The step uses the squares of lanes 2 and 3 only. It computes them from 56 limb products in place of 108, by the arrangement of Nath and Sarkar, section 6. Lanes 0 and 1 take the high limbs of lanes 2 and 3, so that one squaring of eight limbs yields the low and the high square. They then take the sums of the low and the high limbs in reverse order, so that a product of the sums in column `j` of lanes 2 and 3 falls in column `14 - j` of lanes 0 and 1.  No code is taken from hp-ecc-vec. Its `LICENSE.txt` is BSD-3-Clause, but its Curve448 files carry an LGPL-3.0-or-later header.  # Bounds  A limb is reduced when it is below `REDUCED`, `2^28 + 2^4`.  - `new` needs limbs of 56 bits below `2^60`, so that their high parts fit 32 bits, and returns reduced limbs. Not sourced. A debug assertion and the tests check it. - `weak_reduce` needs lanes below `2^32` and returns reduced limbs: 28 bits and a carry of 4 bits. Source: `gf_weak_reduce` of libdecaf, `arch_32/f_impl.h`, lines 31 to 39. - `add_nr` needs sums below `2^32` and returns them unreduced. Source: `gf_add_RAW`, `arch_32/f_impl.h`, lines 12 to 16. - `sub_nr` needs a subtrahend with limbs of at most `2^29 - 4`, the smallest limb of `2p`, and returns reduced limbs. A reduced element and a product are both within it. Source: `gf_sub_nr`, `src/include/field.h`, lines 42 to 46, biases by `2p` and reduces for a headroom of 2. The bound on the subtrahend is not sourced. A debug assertion and the tests check it. - `mul` and `sqr` need limbs below `HEADROOM` times `REDUCED`. They return limbs below `2^28`, and limbs 1 and 9 below `2^29`. Sources: `GF_HEADROOM` is 2 in `arch_32/f_impl.h`, line 5. Nath and Sarkar, section 6, remark 3, state that two more bits in every limb overflow the multiplication. Their appendix A gives the output, "one bit extra in the second and ninth limb". Debug assertions check the operands, and the tests run the largest ones. - `sqr_second_pair` needs the same limbs as `sqr`. It computes the columns of `sqr` in lanes 2 and 3, from the same limbs and the same sums of a low and a high limb, below `2 * (2^29 + 2^5) = 2^30 + 2^6`, and so returns the same limbs there. - The second Karatsuba step multiplies sums of four limbs. A sum must fit the 32 bits `vpmuludq` reads. Not sourced. Four limbs within the bound above add up to less than `2^31 + 2^7`, and the tests compare with `arch_32` at that bound. - `ladder_step` needs limbs of at most `2^29 - 4` in its state, as the subtrahend of `sub_nr`, since each Hadamard transform subtracts lanes of its input. It returns a product. A transform adds two such limbs, or one and `2p`, below `2^30`, and reduces. The constant multiplies a reduced limb and adds a product: below `2^29 + 2^16 * (2^28 + 2^4) < 2^45`, so that a carry is at most `2^17`, and the chain leaves limbs of at most `2^28`. Every operand of a multiplication is therefore reduced, a product, or the base. Not sourced. Debug assertions and the tests check it.  The tests compare every limb of every lane with `arch_32`, and every value with the scalar backend of the build. One test sets every limb of both operands to the bound. That it covers the largest column is not sourced: it holds if a column, a sum of limb products once the Karatsuba terms cancel, grows with every limb. |
 | `src/field/gcd.rs` | 227 | Inversion in the field by a constant-time extended binary GCD.  The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022 Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low words. This module runs the 29 outer iterations of the proof. |
 | `src/lib.rs` | 58 |  |
 | `src/repr.rs` | 35 | The byte representation the `ff` and `group` traits ask for. |

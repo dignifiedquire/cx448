@@ -9,12 +9,17 @@ use subtle::Choice;
 use hex_literal::hex;
 use num_bigint::BigUint;
 
+#[cfg(target_arch = "x86_64")]
+use super::decaf_x448_avx2;
 use super::{
-    DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point, Precomputed,
-    TWISTED_D, WNAF_SPLIT_BITS, XCoordinate, XPrivateKey, constant_time_insert,
+    Backend, DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point,
+    Precomputed, TWISTED_D, WNAF_SPLIT_BITS, XCoordinate, XPrivateKey, constant_time_insert,
     constant_time_lookup, decaf_ed448_convert_public_key_to_x448, decaf_x448,
-    decaf_x448_derive_public_key, decaf_x448_generate_key, gf_batch_invert, tables,
+    decaf_x448_derive_public_key, decaf_x448_generate_key, decaf_x448_portable, gf_batch_invert,
+    tables,
 };
+#[cfg(target_arch = "x86_64")]
+use crate::field::avx2::Avx2;
 use crate::{
     field::{FieldElement, SER_BYTES},
     scalar::{SCALAR_SER_BYTES, Scalar, Word},
@@ -51,6 +56,27 @@ fn x448(u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]> {
     let coordinate: Option<XCoordinate> =
         decaf_x448(&XCoordinate(*u), &XPrivateKey(*scalar)).into();
     coordinate.map(|coordinate| coordinate.0)
+}
+
+fn x448_on(backend: Backend, u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]> {
+    let (u, scalar) = (XCoordinate(*u), XPrivateKey(*scalar));
+    let coordinate: Option<XCoordinate> = match backend {
+        #[cfg(target_arch = "x86_64")]
+        Backend::Avx2(avx2) => decaf_x448_avx2(&u, &scalar, avx2),
+        Backend::Portable => decaf_x448_portable(&u, &scalar),
+    }
+    .into();
+    coordinate.map(|coordinate| coordinate.0)
+}
+
+fn backends() -> impl Iterator<Item = Backend> {
+    #[cfg(target_arch = "x86_64")]
+    let avx2 = Some(Backend::Avx2(
+        Avx2::detect().expect("the X448 tests need a processor with AVX2"),
+    ));
+    #[cfg(not(target_arch = "x86_64"))]
+    let avx2 = None;
+    [Backend::Portable].into_iter().chain(avx2)
 }
 
 fn x448_public_key(scalar: &[u8; 56]) -> [u8; 56] {
@@ -464,35 +490,41 @@ fn x448_matches_the_vectors_of_rfc_7748() {
         ),
     ];
     for (scalar, u, expected) in cases {
-        assert_eq!(x448(&u, &scalar).unwrap(), expected);
+        for backend in backends() {
+            assert_eq!(x448_on(backend, &u, &scalar).unwrap(), expected, "{backend:?}");
+        }
     }
 }
 
 #[test]
 fn x448_iterates_as_in_rfc_7748() {
-    let mut k = DECAF_X448_BASE_POINT.0;
-    let mut u = DECAF_X448_BASE_POINT.0;
-    for i in 1..=1000 {
-        let out = x448(&u, &k).unwrap();
-        u = k;
-        k = out;
-        if i == 1 {
-            assert_eq!(
-                k,
-                hex!(
-                    "3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a"
-                    "4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113"
-                )
-            );
+    for backend in backends() {
+        let mut k = DECAF_X448_BASE_POINT.0;
+        let mut u = DECAF_X448_BASE_POINT.0;
+        for i in 1..=1000 {
+            let out = x448_on(backend, &u, &k).unwrap();
+            u = k;
+            k = out;
+            if i == 1 {
+                assert_eq!(
+                    k,
+                    hex!(
+                        "3f482c8a9f19b01e6c46ee9711d9dc14fd4bf67af30765c2ae2b846a"
+                        "4d23a8cd0db897086239492caf350b51f833868b9bc2b3bca9cf4113"
+                    ),
+                    "{backend:?}"
+                );
+            }
         }
+        assert_eq!(
+            k,
+            hex!(
+                "aa3b4749d55b9daf1e5b00288826c467274ce3ebbdd5c17b975e09d4"
+                "af6c67cf10d087202db88286e2b79fceea3ec353ef54faa26e219f38"
+            ),
+            "{backend:?}"
+        );
     }
-    assert_eq!(
-        k,
-        hex!(
-            "aa3b4749d55b9daf1e5b00288826c467274ce3ebbdd5c17b975e09d4"
-            "af6c67cf10d087202db88286e2b79fceea3ec353ef54faa26e219f38"
-        )
-    );
 }
 
 #[test]
@@ -519,16 +551,66 @@ fn x448_key_agreement_matches_rfc_7748() {
     );
     assert_eq!(x448_public_key(&a), a_public);
     assert_eq!(decaf_x448_generate_key(&XPrivateKey(b)).0, b_public);
-    assert_eq!(x448(&DECAF_X448_BASE_POINT.0, &a).unwrap(), a_public);
-    assert_eq!(x448(&b_public, &a).unwrap(), shared);
-    assert_eq!(x448(&a_public, &b).unwrap(), shared);
+    for backend in backends() {
+        let base = DECAF_X448_BASE_POINT.0;
+        assert_eq!(x448_on(backend, &base, &a).unwrap(), a_public, "{backend:?}");
+        assert_eq!(x448_on(backend, &b_public, &a).unwrap(), shared, "{backend:?}");
+        assert_eq!(x448_on(backend, &a_public, &b).unwrap(), shared, "{backend:?}");
+    }
 }
 
 #[test]
 fn x448_reports_a_zero_output() {
     let scalar = [0x42; 56];
     for low_order in [[0; 56], DECAF_X448_BASE_POINT.0.map(|b| b / 5)] {
-        assert!(x448(&low_order, &scalar).is_none());
+        for backend in backends() {
+            assert!(x448_on(backend, &low_order, &scalar).is_none(), "{backend:?}");
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+fn edge_coordinates() -> [[u8; 56]; 5] {
+    let minus_one = FieldElement::ZERO.sub(&FieldElement::ONE);
+    [
+        [0; 56],
+        FieldElement::ONE.serialize(),
+        minus_one.serialize(),
+        DECAF_X448_BASE_POINT.0,
+        [0xff; 56],
+    ]
+}
+
+#[cfg(target_arch = "x86_64")]
+fn edge_private_keys() -> [[u8; 56]; 5] {
+    let (mut low, mut high) = ([0; 56], [0; 56]);
+    low[0] = 0xff;
+    high[55] = 0xff;
+    let mut both = low;
+    both[55] = 0xff;
+    [[0; 56], low, high, both, [0xff; 56]]
+}
+
+#[test]
+#[cfg(target_arch = "x86_64")]
+fn x448_avx2_matches_the_portable_ladder_on_edge_inputs() {
+    let avx2 = Backend::Avx2(Avx2::detect().unwrap());
+    for u in edge_coordinates() {
+        for scalar in edge_private_keys() {
+            let expected = x448_on(Backend::Portable, &u, &scalar);
+            assert_eq!(x448_on(avx2, &u, &scalar), expected, "{u:?} {scalar:?}");
+        }
+    }
+}
+
+#[cfg(target_arch = "x86_64")]
+proptest! {
+    #![proptest_config(ProptestConfig::with_cases(64))]
+
+    #[test]
+    fn x448_avx2_matches_the_portable_ladder(u in any::<[u8; 56]>(), scalar in any::<[u8; 56]>()) {
+        let avx2 = Backend::Avx2(Avx2::detect().unwrap());
+        prop_assert_eq!(x448_on(avx2, &u, &scalar), x448_on(Backend::Portable, &u, &scalar));
     }
 }
 

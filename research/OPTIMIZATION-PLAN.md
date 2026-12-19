@@ -244,6 +244,332 @@ predicts at least 15% on a whole operation. The threshold is a proposal.
 | Run-time selection | `cpufeatures`, in the RustCrypto way, with the enum around whole operations that was agreed for the backend architecture. Not needed where the feature is in the target baseline (NEON on aarch64) |
 | Full testing | The existing per-backend test macro runs every field test on the vector field. Each vector routine is compared with the scalar backend on random and on boundary inputs. The RFC and Wycheproof vectors run once per selectable backend. CI runs each backend, under emulation where no runner has the feature. Mutation runs as for the scalar backends |
 
+### AVX2 gate, measured on 2026-12-17
+
+The prototype is `src/field/avx2.rs` on the branch `exp/avx2`: four field elements in 16 limbs
+of 28 bits, behind the `hazmat` feature, used by no operation. Build with `hazmat,zeroize`,
+fastest of three passes, nanoseconds. The Xeon ran under a load average of 120 to 380.
+
+| Primitive | EPYC 7302P | Xeon 8358P |
+|---|---:|---:|
+| Scalar multiplication, one call | 47.5 | 40.6 |
+| Scalar squaring, one call | 38.3 | 34.1 |
+| Scalar squaring, in a chain of 100 | 27.8 | 22.8 |
+| Four-way multiplication, one call | 79.0 | 61.4 |
+| Four-way multiplication, one Karatsuba level, one call | 98.4 | 71.9 |
+| Four-way squaring, one call | 64.5 | 49.8 |
+| Four-way squaring, in a chain of 100 | 47.5 | 35.5 |
+| Four-way `add_nr` and `sub_nr`, two calls | 65.5 | 53.7 |
+| Four-way conditional swap, one call | 20.4 | 12.8 |
+| Three copies of a four-way element, no operation | 19.7 | 13.7 |
+
+- **A call from the benchmark costs 14 to 17 ns for a four-way value**, since 512 bytes are
+  copied three times. The chain of squarings is the one figure without it.
+- **In a chain, four squarings in the vector take 2.3 (EPYC) and 2.6 (Xeon) times less** than
+  four scalar ones, not 4 times. The multiplication has 144 `vpmuludq` in 661 instructions, of
+  which about 300 move registers to and from the stack.
+- **Prediction, arithmetic on these figures:** X448 shared secret 126 to 151 µs on the EPYC
+  (today 180.4) and 96 to 117 µs on the Xeon (today 148.5). Ed448 signing 41 to 46 µs on the
+  EPYC (today 49.2) and 35 to 39 µs on the Xeon (today 42.5), with one point in the four lanes.
+  The low end of each range estimates the additions from their instruction count, the high end
+  takes them as measured through the benchmark.
+- **Verdict:** X448 passes the gate of 15% on both machines at both ends. Signing passes it
+  only at the low end. Neither reaches hp-ecc-vec on the EPYC.
+- **Before the backend is built:** one ladder step inside a single function with AVX2, to
+  replace the estimate of the additions by a measurement, and a multiplication with fewer
+  moves.
+
+### AVX2 constant-time evidence, measured on 2026-12-18
+
+- **Why the first trial failed.** cargo-checkct models `cpuid` as a processor without
+  optional features, so the probes of the four-way field passed without entering it. With AVX2
+  enabled at build time, BINSEC stopped at three instructions outside the vector arithmetic:
+  `vextractf128` and `vpermpd` from auto-vectorised scalar code, and `vtestps` in Keccak's
+  detection. It decodes every instruction of `mul`, `sqr` and `swap_pairs`.
+- **`cargo make checkct-avx2`** runs the x86-64 probes of the default build again with a
+  `cpuid` that reports AVX2 (`checkct/cpuid-avx2.binsec`). All 55 are secure, and the probes of
+  the four-way field must reach `field::avx2::load`.
+- **The check can fail.** A load indexed by a secret lane, planted in the four-way
+  multiplication, is reported as a leak by `checkct-avx2`, while `checkct` alone passes it. A
+  model without the AVX2 bit fails the four-way probes as taking the fallback path.
+- **Still open.** Whether BINSEC lifts every vector instruction of the backend correctly:
+  binsec/binsec#61 reports two 256-bit forms as mislifted. AVX-512 is not decoded at all, so
+  IFMA still needs another method.
+
+### AVX2 ladder step, measured on 2026-12-18
+
+The first item the gate left open is `ladder_step` in `src/field/avx2.rs` (`a044316`), probed in
+`6a6497c` and measured in `01de670`. Raw output, scripts and machine code are in note 51. The M4
+runs no AVX2 code and was not measured.
+
+- **The step** is Algorithm 8 of Nath and Sarkar, with `X2, Z2, X3, Z3` in the lanes and a base
+  of `0, 0, 1, x_1`: two four-way multiplications, a squaring of all four lanes, the constant
+  `(A + 2) / 4 = 39082` with `BB`, and two Hadamard transforms. It is one function with AVX2,
+  but `mul` and `sqr` remain calls from it: LLVM does not inline them, and `#[inline(always)]`
+  is an error with `#[target_feature]`. Its own code is about 600 instructions, so a step
+  executes about 2,400, against about 4,000 for the loop body of the scalar ladder.
+- **Tests:** the step equals the scalar step on random and boundary states, and 448 steps equal
+  `decaf_x448`. All 15 injected faults (wrong lane, operand order, dropped carry, wrong
+  constant) fail a test.
+- **Constant time:** `checkct` 264 of 264 and `checkct-avx2` 56 of 56 secure. The new probe
+  reaches `ladder_step` and `mul`. Its first form was `unknown`: BINSEC rejects
+  `vbroadcastf128`, `vblendps` and `vpermpd`, the forms LLVM gives a lane move whose value only
+  passes through memory. Each lane move now shares a loop with an integer addition. That is a
+  property of the compilers used here, so the backend must check it with each compiler.
+- **The scalar step** has no function of its own. A copy of the loop body in the benchmark crate
+  makes 9 calls that `decaf_x448` inlines, so it is discarded. The scalar iteration below is the
+  shared secret less the Fermat chain and one multiplication, over 448. About 700 instructions
+  outside the loop are not measured.
+
+Fastest of three passes, binary of `01de670`, nanoseconds unless marked:
+
+| | EPYC run 2 | EPYC run 3 | Xeon run 2 | Xeon run 3 |
+|---|---:|---:|---:|---:|
+| Load average | 1.06 to 2.13 | 1.05 to 2.92 | 7.63 to 43.85 | 26.54 to 104.01 |
+| X448 shared secret, µs | 180.39 | 180.09 | 149.34 | 149.06 |
+| Fermat chain, µs | 12.82 | 12.84 | 10.60 | 10.81 |
+| Scalar iteration, derived | 373.9 | 373.2 | 309.6 | 308.5 |
+| Four-way step | 305.8 | 284.2 | 241.1 | 242.5 |
+| Four-way swap and step | 342.2 | 325.3 | 255.4 | 255.1 |
+| Copy of a four-way value | 19.6 | 19.6 | 13.5 | 14.3 |
+
+The prediction replaces the 448 scalar iterations by four-way swaps and steps, once as measured
+and once less the copy the benchmark adds to each call:
+
+| X448 shared secret | EPYC run 2 | EPYC run 3 | Xeon run 2 | Xeon run 3 |
+|---|---:|---:|---:|---:|
+| As measured | 166.2 µs, 7.9% | 158.6 µs, 11.9% | 125.1 µs, 16.3% | 125.1 µs, 16.1% |
+| Less the copy | 157.4 µs, 12.7% | 149.8 µs, 16.8% | 119.0 µs, 20.3% | 118.7 µs, 20.3% |
+
+- **Verdict:** X448 passes the gate of 15% on the Xeon at both ends in both runs. On the EPYC it
+  fails as measured in both runs, and passes less the copy in one. The step as built does not
+  pass the gate on the EPYC.
+- **Code layout on the EPYC:** a binary of `e93a5be`, with the same library code and other
+  benchmarks, measured the four-way swap and step at 301.3 and 301.9 ns in two runs, a
+  prediction of 18% to 23% with the Fermat chain of `01de670`. It also takes 83.5 ns for the
+  one-call squaring, against 64.5 ns in `01de670`, in every pass. Within one binary the step
+  spreads by 4% to 12% between passes. As in the open question from A1, a difference of this
+  size can come from code placement alone.
+- **Counters on the EPYC** (`perf stat`, user space, 5 s each, 3.29 GHz): the four-way swap and
+  step runs at 2.63 instructions per cycle in `01de670` and 2.87 in `e93a5be`, the step alone at
+  2.94 and 2.81. The four-way multiplication runs at 3.43 and the X448 shared secret at 3.16 in
+  both binaries.
+- **Against the gate's estimate** of 126 to 151 µs on the EPYC and 96 to 117 µs on the Xeon:
+  the scalar iteration is below 5 M + 4 S of the one-call figures (374 against 391 ns, 310
+  against 339 ns), and the four-way step costs 62 to 83 ns (EPYC) and 69 ns (Xeon) more
+  than its two multiplications and its squaring by their one-call figures.
+- **Item 2, a multiplication with fewer moves,** was left, because the step predicts less than
+  15% on the EPYC. A reading made before the measurement found no reviewable change. The
+  multiplication has 659 instructions on the servers' compilers, with 144 `vpmuludq`, 96 stores
+  to the stack and 223 stack accesses in all. hp-ecc-vec's product of the same design, built by
+  clang 19 for the EPYC, has 801 instructions and 243 stack accesses, and 120 when clang may
+  use the 32 registers of AVX-512VL on the Xeon. Three orders that sum the columns as in
+  equation (14) of Nath and Sarkar need 181 to 194 stack accesses against 173 for the present
+  code (rustc 1.100.0).
+- **Not tried:** the squaring of two lanes of Nath and Sarkar (56 `vpmuludq` in place of 108),
+  their dense packing for the transforms, and `mul` and `sqr` inlined into the step.
+
+### AVX2 ladder step, the items not tried and the gate settled, measured on 2026-12-18
+
+This section takes up the three items the section above left, and replaces its verdict for the
+EPYC, which rested on one binary. The squaring of two lanes is in `4767408`. Raw output, the
+counting harness, the scripts, the discarded variant and the machine code are in note 51. The
+M4 runs no AVX2 code and was not measured.
+
+**How the figures are taken.** Two effects outside the code move the four-way step by more
+than the margin of the gate:
+
+- **Code layout.** Linking the same build in another order moves the swap and step from 904 to
+  969 cycles on the EPYC and from 791 to 844 on the Xeon (four layouts each, address
+  randomisation off).
+- **Address randomisation.** Six starts of one binary spread by up to 16.6% on the EPYC and
+  15.0% on the Xeon, and by 0.2% to 2.7% with `setarch -R`, apart from one outlying start on
+  the loaded Xeon. The fastest of three passes of one binary therefore picks a lucky start. In
+  two runs of the same binary it moved by up to 13%.
+
+The harness in note 51 runs one benchmark body many times in one process and `perf stat`
+counts the user-space cycles, the instructions and the task clock, less a run of zero
+iterations. Each build is linked in 21 layouts (lld `--shuffle-sections` with seeds 1 to 20,
+and the default order), and each layout runs six times, with address randomisation on as in
+use. Within a layout the builds alternate. That gives 126 runs per body and build. The
+instructions per iteration are the same in every run, so the spread is in the cycles alone.
+
+- **The verdict rests on** the median of the 126 runs in wall time (task clock), with a 95%
+  interval from a bootstrap that resamples the layouts. The median describes a typical program
+  and start, which the library cannot choose. Wall time is used because the Xeon runs the
+  four-way code at a lower clock than the scalar code (3.25 against 3.35 GHz), so that its
+  cycles give the four-way code 2 points more gain than its time does. On the EPYC the two
+  agree within 0.1 points.
+- **Load averages:** EPYC 0.85 to 1.22. Xeon 25.89 to 102.15, from other users of the machine.
+  An earlier run on the Xeon at 1.24 to 2.21 (33 runs per body) gave the same prediction for
+  the step without item 2 within 0.5 points.
+
+**Item 1, the calls from the step to `mul` and `sqr`.** On the servers' compilers the step has
+605 instructions and calls `mul` (659) twice and `sqr` (489) once, 2,412 in all. A call costs a
+`call`, a `ret`, two or three `lea` and the callee's adjustment of the stack pointer: about 7
+instructions, 0.8% of the step. `mul` and `sqr` save no registers and need no `vzeroupper`.
+They load their operands and store their results through pointers, 163 accesses per step, but
+the step keeps these values on its stack anyway, since the 16 limbs of one value fill all 16
+registers.
+
+- `#[inline]` on `mul` and `sqr` changes nothing: LLVM does not inline a function of 600
+  instructions with two callers. `#[inline(always)]` is a compile error with
+  `#[target_feature]`.
+- One copy per call site, through a constant parameter that only names the site
+  (`variants/inline-by-site.patch` in note 51), gives each copy one caller, and LLVM inlines it.
+  The step becomes one function of 2,361 instructions (51 fewer) with 983 memory accesses (20
+  more). Measured, it is slower: the median step takes 1,220 cycles against 919 on the EPYC
+  (+33%) and 808 against 756 on the Xeon (+7%), 33 runs each. On the EPYC its micro-ops come
+  from the decoder (2,476 of 2,569 per step) where the called form takes most or all of them
+  from the op cache. The likely cause is size: the inlined step is 2,361 instructions of
+  straight code, against 1,753 for the step and its callees together. Dropped.
+- Not tried, because they fall outside the rules: a macro that repeats the body of the
+  multiplication (a decision for the user), the body in an `#[inline(always)] unsafe fn`
+  without `#[target_feature]` (a new unsafe pattern), and LLVM's inline threshold as a build
+  flag (not in the library's control). Each would put the same code into the step as the copy
+  per site, so the machine code gives no reason to expect a gain.
+
+**Item 2, the squaring of two lanes,** by the arrangement of Nath and Sarkar, section 6. Lanes 0
+and 1 take the high limbs of lanes 2 and 3, then their sums of low and high limbs in reverse
+order. The squaring takes 56 `vpmuludq` in place of 108 and adds 38 lane moves, as the paper
+counts. LLVM merges the 16 copies and blends into 16 `vperm2i128`.
+
+- **Reading:** the step and its callees drop from 2,412 to 2,261 instructions (6.3%), from 398
+  to 346 `vpmuludq`, and from 759 to 713 stack accesses. A gain is predicted on both servers.
+- **Tests:** lanes 2 and 3 equal `arch_32` and the scalar backend on random and boundary
+  operands, and the step tests pass. All 9 injected faults (wrong lane, operand order, a dropped
+  term, a wrong constant) fail a test. The routine has no carry of its own.
+- **Constant time:** `checkct` 264 of 264 and `checkct-avx2` 56 of 56 secure. The probe of the
+  step covers the new code: in the build of the analysis it is inlined into `ladder_step`,
+  with its 16 `vperm2i128`, which BINSEC decodes.
+
+Median per iteration of the harness loop, which adds a copy of the state (158 and 160
+instructions, 43.5 cycles on the EPYC and 30.2 on the Xeon). Intervals are for the change
+against `b3766c2`:
+
+| | EPYC `b3766c2` | EPYC `4767408` | Xeon `b3766c2` | Xeon `4767408` |
+|---|---:|---:|---:|---:|
+| Step, cycles | 926.0 | 911.0 | 777.0 | 717.1 |
+| Step, instructions | 2,595 | 2,456 | 2,596 | 2,457 |
+| Step, ns | 281.3 | 276.7, -1.6% (-5.6% to +2.7%) | 237.7 | 220.2, -7.4% (-9.5% to -4.2%) |
+| Swap and step, cycles | 1,016.1 | 1,013.1 | 841.4 | 765.3 |
+| Swap and step, ns | 308.6 | 307.7, -0.3% (-4.0% to +5.2%) | 258.6 | 235.1, -9.1% (-11.3% to -5.7%) |
+
+- **Rule 4:** the change gains 9.1% on the swap and step and 7.4% on the step on the Xeon. On
+  the EPYC its medians gain 0.3% and 1.6%, and the intervals cannot tell a change of a few
+  percent either way. The operations it leaves alone differ by -0.9% to +0.9% on both
+  servers, in this run and in a run of 11 layouts that measured every benchmark body. Kept.
+- **Why the EPYC does not follow the reading:** over the 21 layouts, one start each, the share
+  of micro-ops that come from the decoder instead of the op cache correlates with the cycles of
+  the step (0.54 to 0.72). The fastest layouts take all their micro-ops from the op cache, and
+  there the step takes 855 cycles before the change and 835 after (2.3% less). Why the op cache
+  of Zen 2 misses this code in some placements is not established.
+
+**Item 3, dense packing for the transforms,** was not done. It was to follow only if the EPYC
+still fell short of the gate after items 1 and 2, and by the figure the verdict rests on it
+does not.
+
+**The X448 prediction, restated.** The prediction replaces the 448 scalar iterations by
+four-way swaps and steps: Fermat chain, one multiplication and 448 swaps and steps against the
+shared secret, medians in the same binaries:
+
+| | EPYC `b3766c2` | EPYC `4767408` | Xeon `b3766c2` | Xeon `4767408` |
+|---|---:|---:|---:|---:|
+| X448 shared secret, µs | 180.4 | 181.0 | 148.7 | 147.4 |
+| Fermat chain, µs | 12.82 | 12.83 | 10.68 | 10.70 |
+| Predicted, µs | 151.1 | 150.7 | 126.6 | 116.1 |
+| Gain, as measured | 16.3% (14.1% to 18.8%) | 16.7% (14.2% to 18.5%) | 14.9% (13.5% to 16.2%) | 21.2% (19.4% to 22.4%) |
+| Gain, less the copy | 19.5% | 20.0% | 17.6% | 24.0% |
+
+- **Verdict:** with `4767408`, X448 passes the gate of 15% on both servers by the median: 16.7%
+  on the EPYC and 21.2% on the Xeon. On the Xeon the whole interval lies above the gate. On
+  the EPYC its lower end, 14.2%, lies below it. The verdict of the section above, a failure on
+  the EPYC, came from the binary of the benchmarks, which sits in the slow quarter: its swap
+  and step takes 325 ns, against a median of 309 ns over the 126 runs.
+- **Not measured:** the conversion into and out of the four-way form, the about 700
+  instructions outside the loop of `decaf_x448`, and the four-way code inside a real ladder
+  loop, whose layout differs again.
+
+**Recommendation: build the X448 backend,** under track C with `cpufeatures` (rule 7), with three
+conditions:
+
+1. Accept it only on the method above: the median over many layouts and starts of the real
+   `decaf_x448` path, on both servers, against the scalar code in the same binaries.
+2. Keep the code of the ladder loop small, with one multiplication function called from the
+   step. On the EPYC the step is fastest where its micro-ops come from the op cache, and the
+   inlined form, a third larger, lost that.
+3. If the backend measures below 15% on the EPYC, try the dense packing (item 3) before
+   giving up. That outcome is a decision for the user.
+
+### AVX2 X448 backend, measured on 2026-12-18
+
+The recommendation above is built in `f258ae4` to `e4ef010`. Raw output, the harness, the
+scripts and the machine code are in note 52. The M4 runs no AVX2 code, and only its portable
+ladder was measured.
+
+- **The backend.** `decaf_x448` matches on an enum that `Backend::detect` fills at run time: the
+  four-way ladder where `cpufeatures` finds AVX2, the portable ladder of libdecaf otherwise.
+  The four-way ladder is Algorithm 7 of Nath and Sarkar on the step of the sections above, with
+  the scalar conditioning and the final swap of the portable ladder. It converts `X2` and `Z2`
+  out of the four-way form and inverts with the Fermat chain of the portable ladder.
+- **The loop** calls `swap_pairs` and `ladder_step`, and `mul` stays one function, called twice
+  from the step (condition 2). The loop copies the 512 bytes of the state with `memcpy` after
+  each step. An in-place step, tried and discarded, moved the copy into the step.
+- **The read-out** of the four-way form compiled to `vextractps`, which BINSEC cannot interpret.
+  It now reads lanes of 64 bits and keeps their low halves outside the AVX2 code.
+- **Dead code.** The four-way addition, subtraction, full and repeated squaring, and the wrapper
+  of the multiplication compile only for the tests, since the ladder uses none of them. Their
+  benchmarks and the probes `field_x4_mul` and `field_x4_sqr` are gone. `mul` itself stays
+  covered by the probes of the step and of X448. Without `hazmat` and without the allowance of
+  the hazmat modules, `src/field/avx2.rs` has no dead code on x86-64.
+- **Tests:** 211 tests with limbs of 56 bits and 203 with limbs of 28 bits pass on both servers.
+  The RFC 7748 vectors, the iteration of 1,000 included, and every Wycheproof X448 vector run on
+  both backends. The four-way ladder equals the portable one on 25 pairs of edge inputs and on
+  64 random pairs. The workflow is unchanged. On its x86-64 runners the tests run both
+  backends, and they fail on a runner without AVX2. The branch has not run in CI.
+- **Faults:** 13 of 15 injected faults fail a test: wrong lanes, an inverted swap mask, dropped
+  terms and skipped iterations in the ladder, and two in the read-out. The other two cannot
+  change a result. One drops the final swap, which does nothing, since RFC 7748, section 5,
+  clears the two low bits of the scalar. The other makes the dispatch take the portable ladder
+  on AVX2, and `checkct-avx2` fails it as taking the fallback path.
+- **Constant time:** `checkct` 262 of 262 and `checkct-avx2` 54 of 54 secure. With AVX2 the X448
+  probes reach the four-way code and visit 1,296,145 instructions. Without it they take the
+  portable ladder, 1,883,479 instructions.
+
+**How the figures are taken.** As in the section above: 21 layouts and 6 starts of each, address
+randomisation on, the median in wall time with a 95% interval from a bootstrap over the layouts.
+The measured tree adds a public copy of the portable ladder, whose machine code equals that of
+`decaf_x448` at `6e69e12`. The machine code of `decaf_x448` in the measured tree equals that of
+`e4ef010` on both servers. The X448 shared secret is `decaf_x448`. `x448()` adds the check of the
+peer's point, which both paths share, so its gain is taken against the portable ladder plus that
+check.
+
+| | EPYC 7302P | Xeon 8358P |
+|---|---:|---:|
+| Load average | 0.25 to 1.08 | 8.54 to 16.63 |
+| Portable ladder, µs | 180.1 | 147.1 |
+| Four-way ladder, µs | 147.0 | 116.7 |
+| Gain, X448 shared secret | 18.3% (16.4% to 20.7%) | 20.7% (20.3% to 22.1%) |
+| Gain, `x448()` | 18.1% (16.3% to 20.1%) | 20.8% (20.3% to 22.2%) |
+| Instructions, portable and four-way | 1,881,603 and 1,293,067 | 1,881,603 and 1,293,518 |
+| Cycles, portable and four-way | 592,924 and 483,939 | 494,949 and 382,690 |
+
+- **Verdict:** the backend meets condition 3. It gains 18.3% on the X448 shared secret on the
+  EPYC by the median, and the whole interval lies above 15%. On the Xeon it gains 20.7%. Both lie
+  within the predictions of the section above (16.7% and 21.2% as measured, 20.0% and 24.0%
+  less the copy).
+- **Spread on the EPYC:** the four-way ladder takes 435,337 to 538,227 cycles over the 126 runs,
+  the portable ladder 588,304 to 599,788. The dependence on code placement found for the step
+  remains in the whole operation.
+- **The M4:** `decaf_x448` there inlines the portable ladder with a different register
+  allocation, 762 instructions against 771 at `6e69e12`. It takes 60.10 µs against 60.05 µs,
+  fastest of three alternating passes of the criterion benchmark, one layout each.
+- **Against hp-ecc-vec** in the first table, a C timing loop comparable to a few percent at
+  best: 147.0 against 153.6 µs on the EPYC, 116.7 against 94.9 µs on the Xeon.
+- **Not done:** the four-way Fermat chain, the binary GCD after the four-way ladder, a step
+  without the copy of the state, and the dense packing (item 3). Mutation testing is not set up
+  in this repository, and the injected faults stand in for it.
+
 ### Order within the track
 
 1. AVX2, because it has a published design and a measured target.
