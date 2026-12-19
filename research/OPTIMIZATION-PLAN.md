@@ -1,0 +1,323 @@
+# cx448 optimization plan
+
+Drafted on 2026-12-16 for cx448 at commit `f9ca82b`. Nothing in this plan is started.
+
+The plan builds on [`IMPLEMENTATIONS.md`](IMPLEMENTATIONS.md), the technique inventory, and on
+the measurements of 2026-12-16. The measurement data, the survey called note 47 and the files
+named `RESULTS.md` and `bytecode/` below are kept outside this repository, with the benchmark
+harness.
+
+## Goal
+
+cx448 is the fastest implementation we can measure for X448 and Ed448 on every machine we have,
+in a default build. It may leave the algorithms of libdecaf to get there (decision of
+2026-12-16).
+
+"Fastest" needs a list of rivals and of machines, and both are incomplete today (see track M).
+
+## Where cx448 stands against the best rival
+
+Default build, microseconds. cx448 and the scalar rivals are from `RESULTS.md` (one harness,
+fastest of three passes). The hp-ecc-vec figures are from note 47, Table 47-1. They come from a
+C timing loop and are comparable to a few percent at best.
+
+| Operation | M4: cx448 | Best rival | EPYC: cx448 | Best scalar rival | AVX2 rival | Xeon: cx448 | Best scalar rival | AVX2 rival |
+|---|---:|---:|---:|---:|---:|---:|---:|---:|
+| X448 public key | 19.87 | 18.23 libdecaf | 57.45 | 51.00 libdecaf | 37.4 | 47.58 | 45.26 libdecaf | 26.4 |
+| X448 shared secret | 62.26 | 68.20 libdecaf | 183.14 | 170.34 libdecaf | 153.6 | 151.65 | 150.73 libdecaf | 94.9 |
+| Ed448 key generation | 20.65 | 18.75 libdecaf | 59.05 | 51.91 libdecaf | 37.8 | 49.16 | 46.37 libdecaf | 26.7 |
+| Ed448 sign | 21.43 | 20.53 libdecaf | 61.43 | 60.49 libdecaf | 42.2 | 51.48 | 49.75 libdecaf | 30.4 |
+| Ed448 verify | 69.61 | 61.35 libdecaf | 204.51 | 184.72 libdecaf | 150.3 | 165.68 | 161.65 libdecaf | 98.6 |
+
+The AVX2 rival is hp-ecc-vec. It has no aarch64 code.
+
+cx448 leads in one cell of fifteen against scalar rivals, and in none against hp-ecc-vec.
+
+Primitives, nanoseconds unless marked, same harness:
+
+| Primitive | M4: cx448 | Best rival | EPYC: cx448 | Best rival | Xeon: cx448 | Best rival |
+|---|---:|---:|---:|---:|---:|---:|
+| Field multiplication | 14.2 | 14.2 libdecaf | 44.0 | 40.5 libdecaf | 37.8 | 39.7 libdecaf |
+| Field squaring | 12.1 | 10.6 fiat | 38.0 | 33.0 OpenSSL | 33.8 | 26.2 fiat |
+| Field inversion | 3.30 µs | 2.64 µs crrl | 16.82 µs | 5.28 µs crrl | 14.73 µs | 4.91 µs crrl |
+
+Two facts here were missing from the first draft.
+
+- **Inversion is 2.2 to 3.2 times slower than crrl's.** cx448 uses libdecaf's Fermat chain (447
+  squarings). crrl uses a constant-time binary GCD.
+- **Squaring is slower than the best rival**, and the best rival is fiat's schoolbook squaring
+  with 36 products, not libdecaf's Karatsuba squaring with 30. On the M4 the gap is 14%.
+
+Corrections of 2026-12-16, after the first two steps:
+
+- The M4 column of the squaring row was wrong in the first version of this plan (14.5 ns). The
+  harness passed the operand of cx448 by value through `black_box`, and the operands of the
+  others by reference. With the same form for all, cx448 squares in 12.1 ns and libdecaf in
+  11.8 ns, and the machine code of the two is the same within seven instructions. The server
+  columns of that row still come from the old form and are to be measured again.
+- The inversion row shows the M4 after A1. Before it, cx448 took 6.17 µs. The server columns
+  are from before A1.
+
+## What each track can reach
+
+The figures in this section are arithmetic on the measured primitives, not measurements.
+
+| Track | Reaches the goal on |
+|---|---|
+| A, portable algorithms | The M4, if the projections hold. Scalar rivals on x86-64 for four operations of five |
+| B, code generation | Helps A. Alone it gives parity with libdecaf at best |
+| C, vector backends | The only way to approach hp-ecc-vec on x86-64. Matching it is plausible. Beating it is not promised. On aarch64 the gain is unknown |
+| M, measurement | Decides whether the claim "fastest" can be made at all |
+
+## Rules for every item
+
+1. Each technique that libdecaf lacks needs a published source with a stored copy, and an
+   existing implementation to read. The sources named below are already in `research/papers/`.
+2. Read the machine code first. Benchmark only where the reading predicts a difference.
+3. Measure on all three machines, in alternating passes under the bench lock, fastest of three.
+   On the EPYC add hardware counters.
+4. Accept a change when it gains at least 3% on a named operation on one machine and loses no
+   more than 1% on any operation on any machine.
+5. One change per commit. `cargo make check` and the constant-time analysis pass before each.
+6. A change that leaves libdecaf gets a doc comment, a row in `research/LIBDECAF-MAP.md` and a
+   line in the README History.
+7. `unsafe` and `cpufeatures` enter only with track C, in one module per backend.
+
+## Track A: portable algorithms
+
+### A1. Inversion by constant-time binary GCD
+
+- **Source:** Pornin, "Optimized binary GCD for modular inversion" (2020), listed as [Por20].
+  Mahboubi and others (2026) prove its correctness, listed as [MMSV26]. Implementation to read:
+  crrl, `backend/w64/gf448.rs:1263-1422` (inventory 2.2).
+- **Applies to:** the one plain inversion at the end of an X448 call, of an X448 key generation,
+  of an Ed448 key generation and of a signature. It does not apply to square roots.
+- **Projection**, from the primitive figures above, conversion between limb forms not counted:
+
+| Operation | M4 | Best rival | EPYC | Best scalar rival | Xeon | Best scalar rival |
+|---|---:|---:|---:|---:|---:|---:|
+| X448 public key | 16.5 | 18.23 | 45.9 | 51.00 | 37.8 | 45.26 |
+| X448 shared secret | 58.8 | 68.20 | 171.6 | 170.34 | 141.8 | 150.73 |
+| Ed448 key generation | 17.2 | 18.75 | 47.5 | 51.91 | 39.3 | 46.37 |
+| Ed448 sign | 18.0 | 20.53 | 49.9 | 60.49 | 41.7 | 49.75 |
+
+- **Risk:** the input is secret, so the constant-time analysis decides. crrl works on 7 limbs of
+  64 bits and cx448 on 8 of 56, so the port is not verbatim. The gain shrinks by the conversion.
+- **First step:** read crrl's routine and [Por20] together, and count what a version on our
+  limbs costs.
+
+### A2. Squaring
+
+Done in `61e15baf1f4c`, and not as first planned.
+
+- **fiat's formula was tried and rejected.** Inside our portable backend it made the operations
+  built on squaring 4% to 6% slower on the M4. Its lead in the harness came from being inlined
+  into the benchmark loop, where our squaring is a call.
+- **What that showed instead:** as a call, each squaring of a chain passes its result through
+  memory. A square root is a chain of 445 squarings, each waiting for the one before.
+- **The change:** the squaring is inlined into `sqrn`, so the limbs stay in registers along a
+  chain. Decoding, encoding and the map from a hash are 24% to 30% faster on all three machines,
+  verification 4% to 5%, and the X448 shared secret 3% to 4%.
+
+### A3. Verification with half-size scalars
+
+Done on 2026-12-16.
+
+- **Sources:** the lattice reduction is Algorithm 4 of Pornin, "Optimized lattice basis reduction
+  in dimension 2, and fast Schnorr and EdDSA signature verification" (2020). The equation with
+  three points is from Antipa and others (2005), section 4. The steps on words and the split of
+  the generator scalar at bit 225 follow crrl.
+- **Measured:** verification is 21% faster on the EPYC and 18% faster on the Xeon.
+- **Bound on the loop:** the paper bounds its Algorithm 3 at `1 + 4 * ceil(log2 l)` iterations
+  and gives no separate bound for Algorithm 4. The reduction therefore gives up after 1785 steps,
+  and verification then takes the full multiplication, so an input chosen by a signer cannot
+  keep a verifier in the loop.
+- **Accept and reject decisions** are unchanged. Every Wycheproof vector, the RFC vectors, all
+  912 single-bit changes and the low-order points run through both paths and are compared.
+- **Cost:** a second table of 32 multiples of `2^225 * B`, 6 KB.
+
+### A6. Verification, second pass
+
+rind (`kixel-ai/rind` as of 2026-12-16, `rind/src/low/generic/curve448.rs`) verifies in
+45.5 µs on the M4 with a decoded key, in portable code, against our 51.2 µs. Both use scalars
+of half the length. Read on 2026-12-17, its `ed448_verify_vartime` differs from ours in two
+places, neither measured in our code yet:
+
+- **Wider generator tables.** Two static tables of 64 odd multiples with a width of 8, where
+  ours have 32 with a width of 6. That is about 25 additions for each half of the generator
+  scalar in place of about 32, for 12 KB more of constants.
+- **The split of the scalar.** rind calls a division-free half-GCD (`half_gcd_split_448`). Ours
+  is the lattice reduction of Pornin, about 158 steps of five shifted additions on average. Its
+  share of a verification is not measured.
+
+First step: time our lattice reduction alone, and count the additions of both verifications on
+the same input. Then decide between the two changes by their measured share.
+
+### A4. Table lookup that the compiler vectorizes
+
+Tried on 2026-12-16 and not merged. The masks were computed before the loop behind one barrier,
+and the lookup was kept out of line, so that the compiler masks in vector registers only.
+
+- **Machine code:** instructions per table entry fell from 53 to 36 on aarch64 and from 55 to
+  42 on x86-64 for the fixed-base table (libdecaf: 30 and 58).
+- **Measured:** the fixed-base multiplication was 2.5% slower on the EPYC in a clean run, and
+  1% to 2% slower on the M4 in a noisy one. The Xeon run was too noisy to read.
+- **Conclusion:** fewer instructions did not make it faster, so the lookup stays as it is. Tests
+  that check the lookup and the insert at every index came out of this and are merged.
+- **Left open:** the insert, used only by the dual multiplication, fell from 157 to 38
+  instructions per entry on aarch64. No benchmark covers that function, so it is not merged.
+
+### A5. Differences left from the audit of the port
+
+Read on 2026-12-16 from the machine code. None is worth a change.
+
+| Item | Finding |
+|---|---|
+| The fixed-window table is written twice | About 1,300 instructions in a multiplication of about a million |
+| Each `Choice` costs a call | 2 calls per ladder step of about 2,900 instructions, 1 to 3 per window elsewhere |
+| Field elements aligned to 8 bytes | The same loads on aarch64 for any alignment. On x86-64 the same count with unaligned moves |
+
+## Track B: code generation
+
+### B1. Squaring on aarch64 against libdecaf
+
+Dropped. The gap was an artifact of the harness, see the corrections above.
+
+### B2. Stack stores in the x86-64 field on AMD
+
+Measured: 40 stack stores against 16 in a multiplication, 9% to 10% slower than libdecaf on the
+EPYC, faster on the Xeon (`bytecode/`). Two untested ideas: limb sums as arrays, and a product
+order with fewer live values. High risk, since a gain on one vendor has so far been a loss on
+the other. If A2 adopts another squaring formula, repeat the reading before any work here.
+
+### B3. wasm32 backend choice
+
+The 64-bit backend makes 48 library calls per multiplication on wasm32. Measure both limb
+widths under wasmtime and select the faster. Backend selection only.
+
+## Track C: vector backends
+
+Decision of 2026-12-16: cx448 gets a vector implementation on every backend where it
+is worth it. Writing one ourselves is acceptable. Each must be constant time, use intrinsics
+(`core::arch`, no assembly), and pass the full tests.
+
+This lifts the earlier limit that a vector backend needs an existing reference. Rule 1 still
+holds for mathematical claims: a bound or an identity we rely on is cited or machine-checked,
+not asserted.
+
+### Candidates
+
+rind is a second reference, found on 2026-12-17: `rind/src/low/x86_64/curve448_ifma.rs`, licence
+"Apache-2.0 OR ISC OR MIT-0". It runs Ed448 on AVX-512 IFMA with 10 limbs in the mixed radix
+(45, 45, 45, 45, 44) twice, and holds the four coordinates of one point in the four lanes, as
+the vector backends of curve25519-dalek do. On the Xeon it signs in 33.7 µs and verifies with a
+decoded key in 65.0 µs, against 31.8 µs and 104.6 µs (with decoding) for hp-ecc-vec and 42.8 µs
+and 127.1 µs for cx448.
+
+| Backend | Reference to read | What is known |
+|---|---|---|
+| AVX2, x86-64 | hp-ecc-vec (BSD-3-Clause), inventory 1.5. Faz-Hernández, López, Dahab, ACM TOMS 45(3), 2019. Hışıl and others (2022), four-way ladder. Faz-Hernández and López (2026). All stored | Measured potential in note 47: 1.2 to 1.7 times over cx448 today (first table) |
+| AVX-512 IFMA, x86-64 | rind, `curve448_ifma.rs` | Measured: the fastest Ed448 on the Xeon. Only the Xeon of our machines has IFMA |
+| NEON, aarch64 | None found (note 47) | Unknown. Own design. The scalar multiplier of the M4 is strong, so the gain is not assured |
+| NEON, 32-bit ARM | libdecaf `arch_neon`, inline assembly, limbs interleaved in pairs (inventory 1.1) | No machine of ours measures it |
+| simd128, wasm32 | None found | Unknown. Depends on B3 |
+
+### Shape of the work
+
+Four field elements side by side in 28-bit limbs, with the point formulas packed to fill the
+lanes, is the published design for AVX2. It is a second arithmetic, not a faster copy of the
+scalar one, so the point formulas and the ladder are written again for it.
+
+### Gate per backend: is it worth it
+
+Before a backend is built in full, one prototype of its field multiplication and squaring is
+measured against the scalar backend on the target machine. The backend goes ahead when the
+prototype, scaled by the operation counts of the ladder and of the fixed-base multiplication,
+predicts at least 15% on a whole operation. The threshold is a proposal.
+
+### Requirements, from the decision
+
+| Requirement | How it is met |
+|---|---|
+| Constant time | Probes in the cargo-checkct driver for every vector routine that sees a secret. Note 37 found "unknown" verdicts for AVX2 code in the tool, so this must be tried on the prototype, before the backend is written. A backend whose probes cannot be made conclusive does not ship |
+| Intrinsics | `core::arch` only. `unsafe` confined to one module per backend, each block with its full SAFETY argument. `forbid(unsafe_code)` becomes `deny` |
+| Run-time selection | `cpufeatures`, in the RustCrypto way, with the enum around whole operations that was agreed for the backend architecture. Not needed where the feature is in the target baseline (NEON on aarch64) |
+| Full testing | The existing per-backend test macro runs every field test on the vector field. Each vector routine is compared with the scalar backend on random and on boundary inputs. The RFC and Wycheproof vectors run once per selectable backend. CI runs each backend, under emulation where no runner has the feature. Mutation runs as for the scalar backends |
+
+### Order within the track
+
+1. AVX2, because it has a published design and a measured target.
+2. NEON on aarch64, because the M4 is a machine we measure and track A alone may not hold the
+   lead there.
+3. AVX-512 IFMA, wasm simd128 and 32-bit NEON, each only after its gate.
+
+## Track M: measurement
+
+The goal cannot be claimed with the present harness.
+
+| Gap | Action |
+|---|---|
+| hp-ecc-vec and rfc7748_precomputed are measured by a separate C timing loop | Link them into `bench448` through FFI, as libdecaf is |
+| circl, Botan and wolfSSL are read but not measured | Add them, or state in the results that they are not compared |
+| Three machines only: M4, Zen 2, Ice Lake | Name the machines the claim covers. No 32-bit, no Cortex-M, no newer AMD or Intel core |
+| No figure with the `zeroize` feature on | One run of the harness with it |
+| The Cortex-M4 results in the stored papers are assembly | Out of reach without assembly, which cx448 excludes |
+
+## Order
+
+1. **M:** hp-ecc-vec and rfc7748_precomputed in the harness, so that targets and results share
+   one measurement. Done for the two servers.
+2. **A1:** inversion. Done in `f2f786e`, except inside the X448 ladder, see the open question
+   below.
+3. **A2:** squaring. Done in `61e15baf1f4c`, in another form than planned, see A2.
+4. **A3:** verification. Done.
+5. Re-measure and restate this plan.
+6. **A4, A5:** read and measured, nothing merged but tests. **B3** is open.
+7. **C:** vector backends, AVX2 first. The constant-time trial on a prototype can start earlier,
+   beside track A, because its outcome decides whether the track is possible.
+8. **B2** only if the gap on AMD survives the steps above.
+
+## Open question from A1
+
+With the binary GCD at the end of the X448 ladder, the ladder loop itself ran 7% slower on the
+M4 (59 µs against 55 µs), with the same instructions in both builds. The shared secret was 5%
+slower on the M4 and only 2% faster on the servers, where the saved inversion is worth 6%. The
+ladder therefore keeps the chain of libdecaf, and every machine keeps its earlier speed there.
+
+Ruled out by measurement on the M4: inlining of the inversion, the alignment of field elements
+(16 and 32 bytes), the size of the function (loop moved to its own function), and the placement
+of functions and loops (all aligned to 64 bytes). The inversion itself takes the same time on
+every input. The cause is not found. A ladder at the old loop speed with the new inversion
+would be about 4% faster than today.
+
+Consequence for the rules: an effect of this size without a change of instructions is larger
+than the 1% to 3% that rule 4 uses. Until it is understood, a difference below 5% on one
+operation is not evidence for or against a change by itself. It needs the reading of the
+machine code to agree with it.
+
+## What this plan does not promise
+
+- That the projections hold. They are sums of measured primitives.
+- That an AVX2 backend in Rust beats hp-ecc-vec, or that a NEON backend beats the scalar code
+  on the M4. Each gate answers that before the work is done.
+- That the constant-time tool can give a verdict on vector code. If it cannot, the requirement
+  of the decision is not met, and the backend waits.
+- Anything for platforms we do not measure.
+- Left alone on purpose: the by-value doubling, which costs one copy and affects only the public
+  `double`.
+
+## Rejected on 2026-12-16, with figures
+
+| Idea | Result |
+|---|---|
+| Thin run-time wrapper with AVX2, BMI2 and ADX around the scalar ladder | -1.0% EPYC, -4.4% Xeon |
+| Carries without double-word shifts | -3% to -5% EPYC, +4% to +6% Xeon |
+| One shared inlined doubling body | Lone doubling -4.8%, verification +1.0% |
+| libdecaf's product order in the x86-64 multiplication | 8% slower in Rust (2026-12-15) |
+| fiat's squaring formula in the portable backend | Squaring chains +5% to +6% on the M4 |
+| Ladder products written straight into their destination | Shared secret +10% M4, +7% Xeon, +4% EPYC |
+
+## Open decisions
+
+1. Is 15% on a whole operation the right gate for a vector backend?
+2. Which rivals and machines must the claim "fastest" cover (track M)?
