@@ -68,6 +68,14 @@ fn invalid_encodings_of_rfc_9496_do_not_decompress() {
 }
 
 #[test]
+fn the_encoding_of_the_modulus_does_not_decompress() {
+    let mut modulus = [0xff; 56];
+    modulus[28] = 0xfe;
+    assert!(bool::from(CompressedDecaf(modulus).decompress().is_none()));
+    assert!(DecafPoint::try_from(&modulus).is_err());
+}
+
+#[test]
 fn from_uniform_bytes_matches_rfc_9496() {
     for (input, expected) in uniform::FROM_UNIFORM_BYTES {
         assert_eq!(
