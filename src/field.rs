@@ -53,7 +53,7 @@ cpubits::cpubits! {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 #[allow(
     unsafe_code,
     reason = "the AVX2 intrinsics need a detected target feature"

@@ -21,7 +21,7 @@ use core::{array, fmt, hint};
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use crate::field::avx2::{Avx2, FieldElementX4};
 use crate::{
     field::{FieldElement, InverseSquareRoot, SER_BYTES},
@@ -1598,7 +1598,7 @@ impl zeroize::Zeroize for PNiels {
 #[derive(Clone, Copy, Debug)]
 enum Backend {
     /// Four field elements side by side in AVX2 registers.
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     Avx2(Avx2),
     /// The field of this build, one element at a time.
     Portable,
@@ -1607,7 +1607,7 @@ enum Backend {
 impl Backend {
     /// Returns the fastest backend the processor supports.
     fn detect() -> Self {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         if let Some(avx2) = Avx2::detect() {
             return Self::Avx2(avx2);
         }
@@ -1622,7 +1622,7 @@ pub fn decaf_x448(
     scalar: &XPrivateKey,
 ) -> CtOption<XCoordinate> {
     match Backend::detect() {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         Backend::Avx2(avx2) => decaf_x448_avx2(base, scalar, avx2),
         Backend::Portable => decaf_x448_portable(base, scalar),
     }
@@ -1630,7 +1630,7 @@ pub fn decaf_x448(
 
 /// Returns [`decaf_x448`] by the four-way ladder of Nath and Sarkar, "Efficient 4-way
 /// vectorizations of the Montgomery ladder" (ePrint 2020/378), Algorithm 7.
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn decaf_x448_avx2(
     base: &XCoordinate,
     scalar: &XPrivateKey,

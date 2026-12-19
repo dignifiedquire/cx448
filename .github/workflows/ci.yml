@@ -222,6 +222,7 @@ jobs:
         target:
           - thumbv7em-none-eabi
           - wasm32-unknown-unknown
+          - x86_64-unknown-none
     env:
       TARGET: ${{ matrix.target }}
     steps:

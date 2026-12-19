@@ -70,7 +70,7 @@ fn field(c: &mut Criterion) {
     group.finish();
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn field_x4(c: &mut Criterion) {
     use cx448::field::avx2::{Avx2, FieldElementX4};
     use subtle::Choice;
@@ -128,7 +128,7 @@ fn field_x4(c: &mut Criterion) {
     group.finish();
 }
 
-#[cfg(not(target_arch = "x86_64"))]
+#[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
 fn field_x4(_: &mut Criterion) {}
 
 fn scalar(c: &mut Criterion) {

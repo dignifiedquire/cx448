@@ -9,7 +9,7 @@ use subtle::Choice;
 use hex_literal::hex;
 use num_bigint::BigUint;
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::decaf_x448_avx2;
 use super::{
     Backend, DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point,
@@ -18,7 +18,7 @@ use super::{
     decaf_x448_derive_public_key, decaf_x448_generate_key, decaf_x448_portable, gf_batch_invert,
     tables,
 };
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use crate::field::avx2::Avx2;
 use crate::{
     field::{FieldElement, SER_BYTES},
@@ -61,7 +61,7 @@ fn x448(u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]> {
 fn x448_on(backend: Backend, u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]> {
     let (u, scalar) = (XCoordinate(*u), XPrivateKey(*scalar));
     let coordinate: Option<XCoordinate> = match backend {
-        #[cfg(target_arch = "x86_64")]
+        #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         Backend::Avx2(avx2) => decaf_x448_avx2(&u, &scalar, avx2),
         Backend::Portable => decaf_x448_portable(&u, &scalar),
     }
@@ -70,11 +70,11 @@ fn x448_on(backend: Backend, u: &[u8; 56], scalar: &[u8; 56]) -> Option<[u8; 56]
 }
 
 fn backends() -> impl Iterator<Item = Backend> {
-    #[cfg(target_arch = "x86_64")]
+    #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
     let avx2 = Some(Backend::Avx2(
         Avx2::detect().expect("the X448 tests need a processor with AVX2"),
     ));
-    #[cfg(not(target_arch = "x86_64"))]
+    #[cfg(not(all(target_arch = "x86_64", target_feature = "sse2")))]
     let avx2 = None;
     [Backend::Portable].into_iter().chain(avx2)
 }
@@ -569,7 +569,7 @@ fn x448_reports_a_zero_output() {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn edge_coordinates() -> [[u8; 56]; 5] {
     let minus_one = FieldElement::ZERO.sub(&FieldElement::ONE);
     [
@@ -581,7 +581,7 @@ fn edge_coordinates() -> [[u8; 56]; 5] {
     ]
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn edge_private_keys() -> [[u8; 56]; 5] {
     let (mut low, mut high) = ([0; 56], [0; 56]);
     low[0] = 0xff;
@@ -592,7 +592,7 @@ fn edge_private_keys() -> [[u8; 56]; 5] {
 }
 
 #[test]
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn x448_avx2_matches_the_portable_ladder_on_edge_inputs() {
     let avx2 = Backend::Avx2(Avx2::detect().unwrap());
     for u in edge_coordinates() {
@@ -603,7 +603,7 @@ fn x448_avx2_matches_the_portable_ladder_on_edge_inputs() {
     }
 }
 
-#[cfg(target_arch = "x86_64")]
+#[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
