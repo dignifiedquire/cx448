@@ -7,6 +7,7 @@ use proptest::prelude::*;
 use subtle::Choice;
 
 use hex_literal::hex;
+use num_bigint::BigUint;
 
 use super::{
     DECAF_X448_BASE_POINT, EddsaPoint, ExtendedT, Identity, Niels, PNiels, Point, Precomputed,
@@ -217,6 +218,24 @@ fn sums_to(a: &Scalar, p: &Point, b: &Scalar, sum: &Point) -> bool {
     halved
 }
 
+fn double_and_add(p: &Point, scalar: &[u8; 56]) -> Point {
+    let mut multiple = Point::IDENTITY;
+    for byte in scalar.iter().rev() {
+        for bit in (0..8).rev() {
+            multiple = multiple.point_double();
+            if (byte >> bit) & 1 == 1 {
+                multiple = multiple.point_add(p);
+            }
+        }
+    }
+    multiple
+}
+
+fn setup_bases() -> [Point; 2] {
+    let seven = Point::point_decode(&vectors::MULTIPLES[7], Identity::Reject).unwrap();
+    [Point::BASE, seven]
+}
+
 #[test]
 fn base_is_the_decoding_of_the_generator() {
     let base = Point::point_decode(&vectors::MULTIPLES[1], Identity::Reject).unwrap();
@@ -241,6 +260,27 @@ fn scalarmul_gives_the_multiples_of_the_generator() {
         let multiple = Point::BASE.point_scalarmul(&Scalar::set_unsigned(k));
         assert!(bool::from(multiple.point_valid()));
         assert_eq!(multiple.point_encode(), expected);
+    }
+}
+
+#[test]
+fn scalarmul_matches_double_and_add_on_edge_scalars() {
+    for p in setup_bases() {
+        for a in edge_scalars() {
+            let expected = double_and_add(&p, &a.encode()).point_encode();
+            assert_eq!(p.point_scalarmul(&a).point_encode(), expected);
+        }
+    }
+}
+
+#[test]
+fn precomputed_scalarmul_matches_double_and_add_on_edge_scalars() {
+    let [base, seven] = setup_bases();
+    for (p, table) in [(base, Precomputed::BASE), (seven, Point::precompute(&seven))] {
+        for a in edge_scalars() {
+            let expected = double_and_add(&p, &a.encode()).point_encode();
+            assert_eq!(Point::precomputed_scalarmul(&table, &a).point_encode(), expected);
+        }
     }
 }
 
@@ -489,6 +529,29 @@ fn x448_reports_a_zero_output() {
     let scalar = [0x42; 56];
     for low_order in [[0; 56], DECAF_X448_BASE_POINT.0.map(|b| b / 5)] {
         assert!(x448(&low_order, &scalar).is_none());
+    }
+}
+
+#[test]
+fn x448_matches_double_and_add_on_edge_scalars() {
+    let order = BigUint::from_bytes_le(&Scalar::ZERO.sub(&Scalar::ONE).encode()) + 1u8;
+    let four_order = order << 2u32;
+    let [below, at, above] = [&four_order - 4u8, four_order.clone(), &four_order + 4u8].map(|k| {
+        let mut bytes = [0; 56];
+        let encoded = k.to_bytes_le();
+        bytes[..encoded.len()].copy_from_slice(&encoded);
+        bytes
+    });
+    let scalars = [[0x00; 56], [0xff; 56], [0x55; 56], [0xaa; 56], below, at, above];
+    for p in setup_bases() {
+        let u = p.point_mul_by_ratio_and_encode_like_x448().0;
+        for scalar in &scalars {
+            let mut clamped = *scalar;
+            clamped[0] &= 0xfc;
+            clamped[55] |= 0x80;
+            let expected = double_and_add(&p, &clamped).point_mul_by_ratio_and_encode_like_x448();
+            assert_eq!(x448(&u, scalar).unwrap_or([0; 56]), expected.0);
+        }
     }
 }
 
