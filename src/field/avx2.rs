@@ -689,13 +689,23 @@ fn hadamard(a: &Limbs, keep: Lanes, negate: Lanes) -> [Limbs; 2] {
     c
 }
 
+/// Returns lanes 0 and 1 of `b` and lanes 2 and 3 of `d`.
+#[target_feature(enable = "avx2")]
+fn blend_pairs(b: &Limbs, d: &Limbs) -> Limbs {
+    let mut c = *b;
+    for i in 0..16 {
+        c[i / 8][i % 8] = _mm256_blend_epi32::<0xf0>(b[i / 8][i % 8], d[i / 8][i % 8]);
+    }
+    c
+}
+
 /// Returns `a * w + b` in lanes 0 and 1 and `a * w + d` in lanes 2 and 3, with limbs of at
 /// most `2^28`, for lanes of `w` below `2^16`, reduced limbs of `a` and limbs of `b` and `d` of
 /// at most `2^29 - 4`.
 #[target_feature(enable = "avx2")]
 #[inline]
 fn mulw_add(a: &Limbs, w: Lanes, b: &Limbs, d: &Limbs) -> Limbs {
-    debug_assert!(is_below(a, REDUCED) && is_below(b, 2 * MASK - 1) && is_below(d, 2 * MASK - 1));
+    debug_assert!(is_below(a, REDUCED) && is_below(&blend_pairs(b, d), 2 * MASK - 1));
     let mask = splat(MASK);
     let mut c = [[_mm256_setzero_si256(); 8]; 2];
     let (mut accum0, mut accum8) = (_mm256_setzero_si256(), _mm256_setzero_si256());
