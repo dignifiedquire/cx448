@@ -263,7 +263,8 @@ impl VerifyingKey {
     ///
     /// # Errors
     ///
-    /// If the bytes do not encode a point of the curve.
+    /// If the bytes do not encode a point of the curve, or encode the identity or the point of
+    /// order two. RFC 8032 decodes those two points, and libdecaf rejects them.
     pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SigningError> {
         let compressed = EddsaPoint(*bytes);
         let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&compressed);
