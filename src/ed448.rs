@@ -211,7 +211,7 @@ impl TryFrom<&[u8]> for SigningKey {
     fn try_from(bytes: &[u8]) -> Result<Self, SignatureError> {
         SecretKey::try_from(bytes)
             .map(Self::from)
-            .map_err(|_| SignatureError::InvalidPublicKeyBytes)
+            .map_err(|_| SignatureError::InvalidSecretKeyLength)
     }
 }
 

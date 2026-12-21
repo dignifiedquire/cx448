@@ -76,6 +76,8 @@ pub enum SignatureError {
     InvalidSignatureRComponent,
     /// The signature does not have 114 bytes.
     InvalidSignatureLength,
+    /// The secret key does not have 57 bytes.
+    InvalidSecretKeyLength,
     /// The signature does not belong to the message and the key.
     Verify,
 }
@@ -89,6 +91,7 @@ impl fmt::Display for SignatureError {
             Self::InvalidSignatureSComponent => "signature S component is invalid",
             Self::InvalidSignatureRComponent => "signature R component is invalid",
             Self::InvalidSignatureLength => "signature length is invalid",
+            Self::InvalidSecretKeyLength => "secret key length is invalid",
             Self::Verify => "signature verification failed",
         })
     }
