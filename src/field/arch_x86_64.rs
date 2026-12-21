@@ -257,6 +257,14 @@ pub(super) fn mulw_unsigned(a: &Limbs, b: u32) -> Limbs {
 #[cfg(test)]
 pub(super) const LOOSE: u32 = 60;
 
+/// The bound of the limbs a multiplication accepts.
+#[cfg(test)]
+pub(super) const LIMB_BOUND: Word = 1 << LOOSE;
+
+/// The largest factor the GCD passes to [`mulw_unsigned`].
+#[cfg(test)]
+pub(super) const MAX_FACTOR: u32 = 1 << 31;
+
 /// Returns `a` as limbs of 56 bits.
 #[cfg(test)]
 pub(super) fn limbs56(a: &Limbs) -> [u64; 8] {
