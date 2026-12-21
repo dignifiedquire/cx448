@@ -1,4 +1,4 @@
-//! Multiples of the generator, written by `research/gen-tables.py` from libdecaf.
+//! Multiples of the generator, written by `tools/gen-tables.py` from libdecaf.
 
 use super::Niels;
 use crate::field::FieldElement;
@@ -3595,7 +3595,7 @@ pub(super) const PRECOMPUTED_WNAF: [Niels; 32] = [
     },
 ];
 
-/// The odd multiples 1 to 63 of `2^225` times the generator, computed by `research/gen-tables.py`.
+/// The odd multiples 1 to 63 of `2^225` times the generator, computed by `tools/gen-tables.py`.
 pub(super) const PRECOMPUTED_WNAF_225: [Niels; 32] = [
     Niels {
         a: FieldElement::literal([

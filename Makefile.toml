@@ -195,14 +195,6 @@ end
 exec --fail-on-error cargo +${msrv} check --locked --all-targets --all-features
 '''
 
-# Checks every constant, assumption and test vector against its stored source, and
-# reruns the generators. Needs research/papers and research/refs, which are not in the
-# repository.
-[tasks.sources]
-clear = true
-command = "python3"
-args = ["research/check-constants.py"]
-
 [tasks.check]
 clear = true
 dependencies = [
@@ -218,7 +210,6 @@ dependencies = [
   "typos",
   "zizmor",
   "msrv",
-  "sources",
 ]
 
 [tasks.default]

@@ -79,17 +79,6 @@ the scalars act as a field on a group of prime order only.
 - 2026-12-16: Ed448 verification checks its equation with scalars of half the length, where libdecaf multiplies by two full scalars.
 - 2026-12-18: X448 runs its ladder on four field elements at once in AVX2 registers when the processor has AVX2, where libdecaf runs it on one at a time.
 
-## Research
-
-- [`research/REFERENCES.md`](research/REFERENCES.md) is an annotated bibliography.
-- [`research/IMPLEMENTATIONS.md`](research/IMPLEMENTATIONS.md) surveys other implementations.
-- [`research/SOURCES.md`](research/SOURCES.md) names the published source of every constant
-  and assumption in the code.
-- [`research/LIBDECAF-MAP.md`](research/LIBDECAF-MAP.md) maps each ported function to its
-  definition in libdecaf.
-- [`research/OPTIMIZATION-PLAN.md`](research/OPTIMIZATION-PLAN.md) orders the planned
-  optimizations.
-
 ## License
 
 Copyright 2026 dignifiedquire.

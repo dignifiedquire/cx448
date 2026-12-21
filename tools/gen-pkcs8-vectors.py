@@ -7,7 +7,7 @@ Two files are OpenSSL's own: the keys `ED448-1` and `ED448-1-PUBLIC` of its test
 The third file is generated: the same key as a `OneAsymmetricKey` of RFC 5958 with its
 public key, kept only if OpenSSL parses it and derives the same public key.
 
-Usage: research/gen-pkcs8-vectors.py [path to openssl]
+Usage: tools/gen-pkcs8-vectors.py <git repository of OpenSSL> [path to openssl]
 """
 
 import base64
@@ -16,11 +16,10 @@ import re
 import subprocess
 import sys
 
-OPENSSL = sys.argv[1] if len(sys.argv) > 1 else "openssl"
+OPENSSL = sys.argv[2] if len(sys.argv) > 2 else "openssl"
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 DATA = subprocess.run(
-    ["git", "-C", str(ROOT / "research" / "refs" / "openssl"), "show",
-     "HEAD:test/recipes/30-test_evp_data/evppkey_ecx.txt"],
+    ["git", "-C", sys.argv[1], "show", "HEAD:test/recipes/30-test_evp_data/evppkey_ecx.txt"],
     capture_output=True, check=True, text=True,
 ).stdout
 

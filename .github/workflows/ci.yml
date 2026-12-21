@@ -21,8 +21,7 @@ permissions:
   contents: read
 
 # Every job runs one task of Makefile.toml, so that CI and `cargo make` cannot drift apart.
-# `cargo make check` runs the tasks of the `check` and `test` jobs together, and `sources`
-# as well, which needs files that are not in the repository.
+# `cargo make check` runs the tasks of the `check` and `test` jobs together.
 jobs:
   check:
     name: ${{ matrix.task }}

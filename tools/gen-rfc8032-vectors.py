@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Writes src/eddsa/tests/vectors.rs from sections 7.4 and 7.5 of RFC 8032.
 
-Usage: research/gen-rfc8032-vectors.py research/papers/rfc8032.txt
+Usage: tools/gen-rfc8032-vectors.py rfc8032.txt
 """
 import re
 import subprocess
@@ -39,7 +39,7 @@ for line in body:
 
 assert len(vectors) == 11, len(vectors)
 out = "//! Test vectors of RFC 8032, sections 7.4 and 7.5, written by\n"
-out += "//! `research/gen-rfc8032-vectors.py`.\n\nuse hex_literal::hex;\n\n"
+out += "//! `tools/gen-rfc8032-vectors.py`.\n\nuse hex_literal::hex;\n\n"
 out += "pub(super) struct Vector {\n    pub(super) name: &'static str,\n    pub(super) prehashed: bool,\n"
 out += "    pub(super) secret_key: [u8; 57],\n    pub(super) public_key: [u8; 57],\n"
 out += "    pub(super) message: &'static [u8],\n    pub(super) context: &'static [u8],\n"

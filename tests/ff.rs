@@ -60,7 +60,7 @@ fn the_constants_describe_the_field<F: PrimeField>() {
     assert!(bool::from(F::MULTIPLICATIVE_GENERATOR.sqrt().is_none()));
 }
 
-// The prime factors of l - 1, from the primality proofs of SafeCurves (research/REFERENCES.md).
+// The prime factors of l - 1, from the primality proofs of SafeCurves.
 const ORDER_MINUS_ONE_FACTORS: [(&str, u32); 9] = [
     ("2", 1),
     ("3", 1),

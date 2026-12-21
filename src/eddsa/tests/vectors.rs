@@ -1,5 +1,5 @@
 //! Test vectors of RFC 8032, sections 7.4 and 7.5, written by
-//! `research/gen-rfc8032-vectors.py`.
+//! `tools/gen-rfc8032-vectors.py`.
 
 use hex_literal::hex;
 
