@@ -18,7 +18,7 @@ libfuzzer-sys = "0.4"
 cc = "1"
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)", 'cfg(cpubits, values("16", "32", "64"))'] }
 
 [profile.release]
 debug = 1

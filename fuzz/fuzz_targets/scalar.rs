@@ -81,6 +81,9 @@ fuzz_target!(|data: &[u8]| {
                 assert_eq!(bool::from(a.rust.eq(&b.rust)), a.c.eq(&b.c), "scalar_eq");
                 continue;
             }
+            // The sum of unreduced scalars depends on the width of a limb. This build of
+            // libdecaf has limbs of 64 bits.
+            _ if cfg!(cpubits = "32") => continue,
             _ => {
                 // No decoder returns limbs at or above the group order, so they are set here.
                 let ser = input.scalar_bytes();

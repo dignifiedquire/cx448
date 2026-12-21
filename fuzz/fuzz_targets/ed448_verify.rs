@@ -121,7 +121,16 @@ impl Case {
                 2 => flip(&mut self.context),
                 3 => flip(&mut self.message),
                 4 => self.is_prehashed ^= true,
-                5 => self.signature[113] = value,
+                5 => {
+                    // The last byte of each half of the signature and of the key holds the
+                    // bits that a decoder must find clear.
+                    let last = match position % 3 {
+                        0 => &mut self.pubkey[56],
+                        1 => &mut self.signature[56],
+                        _ => &mut self.signature[113],
+                    };
+                    *last ^= 1 << (value % 8);
+                }
                 6 => {
                     // The sum of S and a multiple of the group order wraps at 2^448.
                     let mut response = [0; 56];
