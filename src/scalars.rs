@@ -76,7 +76,9 @@ macro_rules! scalar_type {
             pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
                 let mut bytes = [0; 2 * SCALAR_SER_BYTES];
                 rng.fill_bytes(&mut bytes);
-                Self(Scalar::decode_long(&bytes))
+                let scalar = Self(Scalar::decode_long(&bytes));
+                crate::point::decaf_bzero!(bytes);
+                scalar
             }
 
             /// Returns the 56 little-endian bytes of the reduced integer.

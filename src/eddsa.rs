@@ -89,6 +89,13 @@ impl Error for SigningError {}
 #[derive(Clone)]
 pub struct PrivateKey(pub [u8; DECAF_EDDSA_448_PRIVATE_BYTES]);
 
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for PrivateKey {
+    fn zeroize(&mut self) {
+        self.0.zeroize();
+    }
+}
+
 impl fmt::Debug for PrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("PrivateKey").finish_non_exhaustive()
@@ -339,14 +346,16 @@ pub fn decaf_ed448_sign_prehash(
     hash: &Shake256,
     context: &[u8],
 ) -> Result<Signature, SigningError> {
-    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
     if !bool::from(rederived_pubkey.0.ct_eq(&pubkey.0)) {
         return Err(SigningError::MismatchedPublicKey);
     }
 
-    decaf_ed448_sign_internal(privkey, &rederived_pubkey, &hash_output, Mode::Ed448ph, context)
+    let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+    let signature =
+        decaf_ed448_sign_internal(privkey, &rederived_pubkey, &hash_output, Mode::Ed448ph, context);
+    decaf_bzero!(hash_output);
+    signature
 }
 
 impl Keypair {
@@ -413,8 +422,16 @@ impl Keypair {
         hash: &Shake256,
         context: &[u8],
     ) -> Result<Signature, SigningError> {
-        let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-        decaf_ed448_sign_internal(&self.privkey, &self.pubkey, &hash_output, Mode::Ed448ph, context)
+        let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+        let signature = decaf_ed448_sign_internal(
+            &self.privkey,
+            &self.pubkey,
+            &hash_output,
+            Mode::Ed448ph,
+            context,
+        );
+        decaf_bzero!(hash_output);
+        signature
     }
 }
 
