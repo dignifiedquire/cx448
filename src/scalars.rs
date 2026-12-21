@@ -95,11 +95,7 @@ macro_rules! scalar_type {
 
         impl Debug for $name {
             fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-                write!(f, concat!(stringify!($name), "(0x"))?;
-                for byte in self.encode().iter().rev() {
-                    write!(f, "{byte:02x}")?;
-                }
-                write!(f, ")")
+                f.debug_struct(stringify!($name)).finish_non_exhaustive()
             }
         }
 
