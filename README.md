@@ -61,7 +61,11 @@ assert!(verifying_key.verify_raw(b"another message", &signature).is_err());
 
 ## Feature Flags
 
-This crate is `#![no_std]` compatible with `default-features = false`.
+This crate is `#![no_std]` compatible with `default-features = false`. The default feature `alloc` needs a global allocator, so a target without one disables the defaults and enables `zeroize` again:
+
+```toml
+cx448 = { version = "0.2.0-pre.0", default-features = false, features = ["zeroize"] }
+```
 
 | Feature | Default? | Description |
 | :--- | :--- | :--- |
@@ -89,7 +93,7 @@ The first three are the field backends of libdecaf with the same names, and a bu
 
 ### Word size
 
-The word size follows the target. To override it, set the `cpubits` cfg:
+The [`cpubits`] crate selects the word size: `64` on 64-bit targets, on WebAssembly, and on ARMv7 where the compiler exposes the `v7` target feature, which stable compilers do not at present. Every other 32-bit target gets `32`. To override it, set the `cpubits` cfg:
 
 ```sh
 RUSTFLAGS='--cfg cpubits="32"'
@@ -109,17 +113,17 @@ The `hazmat` module is exempt from semantic versioning. Its functions follow lib
 
 ## Safety
 
-- **Constant time.** The functions that take secrets have no secret-dependent branches, memory accesses or divisions. CI checks this on the compiled code with [BINSEC] for x86-64, AArch64, three Arm Cortex-M targets and RISC-V, and with the Wasmcop backend of [ctverify] for WebAssembly. Verification takes only public inputs and is variable-time.
+- **Constant time.** The functions that take secrets have no secret-dependent branches, memory accesses or divisions, except that the function `x448` branches on whether its result is zero. CI checks this on the compiled code of the ported functions and of the key types, with [BINSEC] for x86-64, AArch64, three Arm Cortex-M targets and RISC-V with 32-bit and 64-bit words, and with the Wasmcop backend of [ctverify] for WebAssembly. The property belongs to the compiled code, so it is established for these targets and the compiler CI uses, and not for others. Verification takes only public inputs and is variable-time.
 - **Unsafe code.** The crate denies `unsafe` code. The only exception is the AVX2 module, which calls SIMD intrinsics after it has detected AVX2.
-- **Secrets.** With the `zeroize` feature, which is on by default, the key types and the temporaries that held secrets are cleared. Without it nothing is cleared.
+- **Secrets.** With the `zeroize` feature, which is on by default, the key types and the named temporaries that held secrets are cleared. Copies that the compiler leaves on the stack when it moves a value are out of reach of this. Without the feature nothing is cleared.
 - **Comparison with libdecaf.** CI fuzzes the ported functions against libdecaf and compares each output.
 
 ## Validation Criteria
 
-- **X448** returns no shared secret when the result is zero, which is the check RFC 7748 asks for. This covers all public keys of low order.
+- **X448:** the function `x448` returns no shared secret when the result is zero, which is the check RFC 7748 asks for, and `PublicKey::from_bytes` refuses the public keys of low order. `diffie_hellman` returns the all-zero secret in that case, and `SharedSecret::was_contributory` reports it.
 - **Ed448 signatures** are rejected when the scalar `S` is not below the group order, so signatures are not malleable.
-- **Ed448 verifying keys** are rejected when they encode the identity or the point of order two. RFC 8032 decodes those two points, and libdecaf rejects them.
-- **Ed448 signing** returns an error when the public key does not belong to the private key.
+- **Ed448 verifying keys** are rejected when they encode one of the four points of low order. RFC 8032 decodes them, and under such a key the all-zero signature verifies every message. A key that is the sum of a valid key and a point of low order is accepted, as RFC 8032 allows.
+- **Ed448 signatures with an `R` of low order** are treated as libdecaf treats them: the identity and the point of order two are rejected, and the two points of order four decode. Only the holder of the private key can make such a signature.
 
 The group of Ed448-Goldilocks has order `4 * l` for a prime `l`. `EdwardsPoint` computes correctly on all of it, and `EdwardsSubgroupPoint` is a point that is known to lie in the subgroup of order `l`. Only that subgroup and Decaf448 implement the `group` traits, because the scalars act as a field on a group of prime order only.
 
@@ -171,6 +175,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 [`pkcs8`]: https://docs.rs/pkcs8
 [`ff`]: https://docs.rs/ff
 [`group`]: https://docs.rs/group
+[`cpubits`]: https://docs.rs/cpubits
 [`criterion`]: https://docs.rs/criterion
 [BINSEC]: https://binsec.github.io
 [ctverify]: https://github.com/RustCrypto/ctverify
