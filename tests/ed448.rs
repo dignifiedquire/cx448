@@ -181,6 +181,20 @@ fn byte_conversions_check_lengths_and_points() {
 }
 
 #[test]
+fn the_identity_and_the_point_of_order_two_are_not_verifying_keys() {
+    let mut identity = [0; 57];
+    identity[0] = 0x01;
+    let mut order_two = [0xff; 57];
+    (order_two[0], order_two[28], order_two[56]) = (0xfe, 0xfe, 0x00);
+    for bytes in [identity, order_two] {
+        assert_eq!(
+            VerifyingKey::from_bytes(&bytes),
+            Err(SigningError::InvalidPublicKeyBytes)
+        );
+    }
+}
+
+#[test]
 fn a_signing_key_does_not_print_its_bytes() {
     let signing_key = SigningKey::from([0x42; 57]);
     let printed = format!("{signing_key:?}");
