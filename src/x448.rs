@@ -103,8 +103,7 @@ impl SharedSecret {
         &self.0
     }
 
-    /// Returns whether the peer's public key was a point of low order, which makes the
-    /// shared secret all zero.
+    /// Returns `false` if the shared secret is all zero, as it is for a public key of low order.
     #[must_use]
     pub fn was_contributory(&self) -> bool {
         !bool::from(self.0.ct_eq(&[0; 56]))
