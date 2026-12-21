@@ -946,6 +946,24 @@ proptest! {
     }
 
     #[test]
+    fn eddsa_encoding_ignores_torque_and_pscale(p in point(), factor in any::<[u8; 56]>()) {
+        let expected = p.point_mul_by_ratio_and_encode_like_eddsa().0;
+        let torqued = p.point_debugging_torque();
+        let scaled = p.point_debugging_pscale(&factor);
+        prop_assert_eq!(torqued.point_mul_by_ratio_and_encode_like_eddsa().0, expected);
+        prop_assert_eq!(scaled.point_mul_by_ratio_and_encode_like_eddsa().0, expected);
+    }
+
+    #[test]
+    fn x448_encoding_ignores_torque_and_pscale(p in point(), factor in any::<[u8; 56]>()) {
+        let expected = p.point_mul_by_ratio_and_encode_like_x448().0;
+        let torqued = p.point_debugging_torque();
+        let scaled = p.point_debugging_pscale(&factor);
+        prop_assert_eq!(torqued.point_mul_by_ratio_and_encode_like_x448().0, expected);
+        prop_assert_eq!(scaled.point_mul_by_ratio_and_encode_like_x448().0, expected);
+    }
+
+    #[test]
     fn x448_public_key_matches_the_ladder(bytes in prop::collection::vec(any::<u8>(), 56)) {
         let mut scalar = [0; 56];
         scalar.copy_from_slice(&bytes);
