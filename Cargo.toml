@@ -1,43 +1,109 @@
 [package]
 name = "cx448"
-version = "0.1.1"
-categories = ["cryptography"]
-description = """A pure-Rust implementation of Ed448 and Curve448 and Decaf.
-This crate also includes signing and verifying of Ed448 signatures, and x448.
-"""
+version = "0.2.0-pre.0"
+categories = ["cryptography", "no-std"]
+description = "A pure-Rust implementation of Curve448: X448, Ed448 and Decaf448."
 documentation = "https://docs.rs/cx448"
-homepage = "https://docs.rs/cx448"
+exclude = ["/thirdparty"]
 keywords = ["cryptography", "decaf", "ed448", "ed448-goldilocks", "x448"]
-license = "BSD-3-Clause"
+license = "Apache-2.0 OR MIT"
 readme = "README.md"
 repository = "https://github.com/dignifiedquire/cx448"
-edition = "2021"
-rust-version = "1.83"
+edition = "2024"
+rust-version = "1.89"
 
 [dependencies]
-crypto-bigint = { version = "0.5.5", features = ["generic-array"], default-features = false }
-crypto_signature = { version = "2.2", default-features = false, features = ["digest", "rand_core"], optional = true, package = "signature" }
-elliptic-curve = { version = "0.13", features = ["arithmetic", "bits", "hash2curve", "jwk", "pkcs8", "pem", "sec1"] }
-pkcs8 = { version = "0.10", features = ["alloc"], optional = true }
-rand_core = { version = "0.6", default-features = false }
-serdect = { version = "0.3.0", optional = true }
-sha3 = { version = "0.10", default-features = false }
+cpubits = "0.1"
+shake = { version = "0.1", default-features = false }
 subtle = { version = "2.6", default-features = false }
-zeroize = { version = "1.8", default-features = false, optional = true }
+
+# optional dependencies
+ff = { version = "0.14", optional = true, default-features = false }
+group = { version = "0.14", optional = true, default-features = false }
+pkcs8 = { version = "0.11", optional = true, default-features = false }
+rand_core = { version = "0.10", optional = true, default-features = false }
+signature = { version = "3", optional = true, default-features = false }
+zeroize = { version = "1.8", optional = true, default-features = false }
+
+[target.'cfg(target_arch = "x86_64")'.dependencies]
+cpufeatures = "0.3"
 
 [features]
-default = ["std", "signing", "pkcs8"]
-alloc = ["serdect/alloc", "zeroize/alloc"]
+default = ["alloc", "zeroize"]
+# Adds the encoding traits of `pkcs8`, which return heap-allocated documents.
+alloc = ["pkcs8?/alloc", "signature?/alloc", "zeroize?/alloc"]
+ff = ["dep:ff", "dep:rand_core"]
+group = ["dep:group", "ff"]
+# Exposes the internal functions, named as in libdecaf, without any stability guarantee.
+hazmat = []
 pkcs8 = ["dep:pkcs8"]
-signing = ["dep:crypto_signature", "zeroize"]
-serde = ["dep:serdect"]
-std = ["serdect/default", "zeroize/default", "crypto_signature/std"]
-zeroize = ["dep:zeroize"]
+rand_core = ["dep:rand_core"]
+signature = ["dep:signature"]
+zeroize = ["dep:zeroize", "shake/zeroize"]
 
 [dev-dependencies]
-hex-literal = "0.4"
-hex = "0.4"
-rand = "0.8"
-rand_chacha = "0.3"
-serde_bare = "0.5"
-serde_json = "1.0"
+chacha20 = { version = "0.10", features = ["rng"] }
+criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+fiat-crypto = { version = "0.3", default-features = false }
+hex = { version = "0.4", features = ["serde"] }
+hex-literal = "1"
+num-bigint = "0.4"
+# Without the `fork` feature, whose dependencies do not build for WebAssembly.
+proptest = { version = "1", default-features = false, features = ["bit-set", "std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+
+[lints.clippy]
+borrow_as_ptr = "warn"
+cast_lossless = "warn"
+cast_possible_truncation = "warn"
+cast_possible_wrap = "warn"
+cast_precision_loss = "warn"
+cast_sign_loss = "warn"
+checked_conversions = "warn"
+implicit_saturating_sub = "warn"
+manual_assert = "warn"
+map_unwrap_or = "warn"
+missing_errors_doc = "warn"
+missing_panics_doc = "warn"
+mod_module_files = "deny"
+must_use_candidate = "warn"
+needless_range_loop = "allow"
+ptr_as_ptr = "warn"
+redundant_closure_for_method_calls = "warn"
+ref_as_ptr = "warn"
+return_self_not_must_use = "warn"
+semicolon_if_nothing_returned = "warn"
+trivially_copy_pass_by_ref = "warn"
+std_instead_of_alloc = "warn"
+std_instead_of_core = "warn"
+undocumented_unsafe_blocks = "warn"
+unnecessary_safety_comment = "warn"
+unwrap_in_result = "warn"
+unwrap_used = "deny"
+absolute_paths = "warn"
+allow_attributes_without_reason = "warn"
+expect_used = "deny"
+manual_let_else = "warn"
+or_fun_call = "warn"
+panic = "deny"
+# The panic lint does not catch these.
+todo = "deny"
+unimplemented = "deny"
+use_self = "warn"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ['cfg(cpubits, values("16", "32", "64"))'] }
+elided_lifetimes_in_paths = "warn"
+missing_copy_implementations = "warn"
+missing_debug_implementations = "warn"
+missing_docs = "warn"
+trivial_casts = "warn"
+trivial_numeric_casts = "warn"
+unnameable_types = "warn"
+unreachable_pub = "warn"
+unused_lifetimes = "warn"
+unused_qualifications = "warn"
+
+[package.metadata.docs.rs]
+all-features = true
