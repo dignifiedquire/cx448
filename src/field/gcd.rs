@@ -55,30 +55,31 @@ const fn sgnw(x: u64) -> u64 {
 }
 
 /// Returns the word of all ones if `x` is zero, and zero otherwise.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const fn zero_mask(x: u64) -> u64 {
     ((x | x.wrapping_neg()) >> 63).wrapping_sub(1)
 }
 
 /// Returns the word of all ones if `x` is zero, and zero otherwise.
-#[cfg(target_family = "wasm")]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 fn zero_mask(x: u64) -> u64 {
-    // Without the barrier the compiler emits a `select` of WebAssembly, which Wasmer's
-    // Singlepass compiles to a branch on `x`. On x86-64 the barrier costs 3% of an inversion.
+    // Without the barrier the compiler emits a select, which is a branch on `x` where the
+    // target has no conditional move: on 64-bit RISC-V, and on WebAssembly under Wasmer's
+    // Singlepass. On x86-64 the barrier costs 3% of an inversion.
     core::hint::black_box((x | x.wrapping_neg()) >> 63).wrapping_sub(1)
 }
 
 /// Returns the word of all ones if `xa` is odd and below `xb`, and zero otherwise.
-#[cfg(not(target_family = "wasm"))]
+#[cfg(any(target_arch = "x86_64", target_arch = "aarch64"))]
 const fn swap_mask(xa: u64, xb: u64) -> u64 {
     let (_, borrow) = sbb(xa, xb, 0);
     (xa & 1).wrapping_neg() & borrow.wrapping_neg()
 }
 
 /// Returns the word of all ones if `xa` is odd and below `xb`, and zero otherwise.
-#[cfg(target_family = "wasm")]
+#[cfg(not(any(target_arch = "x86_64", target_arch = "aarch64")))]
 const fn swap_mask(xa: u64, xb: u64) -> u64 {
-    // The mask of the other targets becomes a `select` of WebAssembly, as in `zero_mask`. On
+    // The mask of x86-64 and AArch64 becomes a select on WebAssembly, as in `zero_mask`. On
     // x86-64 this form costs 4% of an inversion.
     let (_, borrow) = sbb(xa, xb, 0);
     (xa & borrow).wrapping_neg()
