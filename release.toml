@@ -3,4 +3,8 @@ pre-release-commit-message = "chore: Release {{crate_name}} version {{version}}"
 pre-release-hook = ["sh", "-c", "[ \"$DRY_RUN\" = true ] || git cliff --prepend CHANGELOG.md --tag v{{version}} --unreleased"]
 pre-release-replacements = [
     { file = "README.md", search = 'cx448 = "[^"]*"', replace = 'cx448 = "{{version}}"', exactly = 1 },
+    { file = "README.md", search = 'cx448 = \{ version = "[^"]*"', replace = 'cx448 = { version = "{{version}}"', exactly = 1 },
+    # The nested workspaces lock the version of the crate, and their tasks build with `--locked`.
+    { file = "checkct/Cargo.lock", search = "name = \"cx448\"\nversion = \"[^\"]*\"", replace = "name = \"cx448\"\nversion = \"{{version}}\"", exactly = 1 },
+    { file = "fuzz/Cargo.lock", search = "name = \"cx448\"\nversion = \"[^\"]*\"", replace = "name = \"cx448\"\nversion = \"{{version}}\"", exactly = 1 },
 ]
