@@ -1,10 +1,12 @@
-#![cfg_attr(cx448_checkct, no_std)]
-#![cfg_attr(cx448_checkct, no_main)]
+#![cfg_attr(any(cx448_checkct, ctverify_wasmcop), no_std, no_main)]
 
-#[cfg(cx448_checkct)]
+#[cfg(ctverify_wasmcop)]
+extern crate ctverify_macros as checkct_macros;
+
+#[cfg(any(cx448_checkct, ctverify_wasmcop))]
 include!("../driver/src/main.rs");
 
-#[cfg(not(cx448_checkct))]
+#[cfg(not(any(cx448_checkct, ctverify_wasmcop)))]
 fn main() -> std::process::ExitCode {
     eprintln!("Run `cargo ctverify run --dir .` from the workspace root.");
     std::process::ExitCode::FAILURE

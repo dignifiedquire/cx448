@@ -26,4 +26,4 @@ rand_core_09 = { package = "rand_core", version = "0.9" }
 rand_core_06 = { package = "rand_core", version = "0.6" }
 
 [lints.rust]
-unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cx448_checkct)"] }
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(cx448_checkct)", "cfg(ctverify_wasmcop)"] }
