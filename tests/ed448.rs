@@ -183,17 +183,35 @@ fn byte_conversions_check_lengths_and_points() {
 }
 
 #[test]
-fn the_identity_and_the_point_of_order_two_are_not_verifying_keys() {
+fn the_points_of_low_order_are_not_verifying_keys() {
     let mut identity = [0; 57];
     identity[0] = 0x01;
     let mut order_two = [0xff; 57];
     (order_two[0], order_two[28], order_two[56]) = (0xfe, 0xfe, 0x00);
-    for bytes in [identity, order_two] {
+    let order_four = [0; 57];
+    let mut other_order_four = [0; 57];
+    other_order_four[56] = 0x80;
+    for bytes in [identity, order_two, order_four, other_order_four] {
         assert_eq!(
             VerifyingKey::from_bytes(&bytes),
             Err(SignatureError::InvalidPublicKeyBytes)
         );
     }
+}
+
+#[test]
+fn an_honest_key_does_not_accept_the_zero_signature() {
+    let key = SigningKey::from(&[7; 57]).verifying_key();
+    let zero = Signature::from_bytes(&[0; 114]);
+    assert!(key.verify_raw(b"a message", &zero).is_err());
+}
+
+#[test]
+fn a_signing_key_of_another_length_is_an_error() {
+    assert_eq!(
+        SigningKey::try_from(&[0; 56][..]),
+        Err(SignatureError::InvalidSecretKeyLength)
+    );
 }
 
 #[test]

@@ -183,11 +183,17 @@ impl Case {
         let rust = decaf_ed448_verify_prehash(&signature, &pubkey, &hash, &self.context);
         self.same("decaf_ed448_verify_prehash", rust.is_ok(), is_valid_prehash);
 
-        // libdecaf has no key type. A decoded key must give the same decisions.
+        // libdecaf has no key type. A decoded key must give the same decisions, except that
+        // the key type refuses the points of low order that libdecaf decodes.
         let key = VerifyingKey::from_bytes(&self.pubkey);
         let (_, is_key_valid) =
             libdecaf::Point::point_decode_like_eddsa_and_mul_by_ratio(&self.pubkey);
-        self.same("VerifyingKey::from_bytes", key.is_ok(), is_key_valid);
+        let is_low_order = edwards::LOW_ORDER.contains(&self.pubkey);
+        self.same(
+            "VerifyingKey::from_bytes",
+            key.is_ok(),
+            is_key_valid && !is_low_order,
+        );
         if let Ok(key) = key {
             let signature = Signature::from_bytes(&self.signature);
             let rust = key.verify_prehashed(&self.context, &hash, &signature);

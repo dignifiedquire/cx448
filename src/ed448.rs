@@ -265,12 +265,15 @@ impl VerifyingKey {
     ///
     /// # Errors
     ///
-    /// If the bytes do not encode a point of the curve, or encode the identity or the point of
-    /// order two. RFC 8032 decodes those two points, and libdecaf rejects them.
+    /// If the bytes do not encode a point of the curve, or encode one of its four points of
+    /// low order. RFC 8032 decodes those four, and under each of them the all-zero signature
+    /// verifies every message.
     pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SignatureError> {
         let compressed = EddsaPoint(*bytes);
         let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&compressed);
         Option::<Point>::from(point)
+            // Decoding multiplies by the cofactor, so a point of low order gives the identity.
+            .filter(|point| !bool::from(point.point_eq(&Point::IDENTITY)))
             .map(|point| Self { compressed, point })
             .ok_or(SignatureError::InvalidPublicKeyBytes)
     }
