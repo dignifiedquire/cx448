@@ -274,6 +274,19 @@ fn verify_rejects_every_single_bit_change_of_a_signature() {
 }
 
 #[test]
+fn verify_rejects_every_single_bit_change_of_a_public_key() {
+    let v = &VECTORS[1];
+    for bit in 0..57 * 8 {
+        let mut public_key = v.public_key;
+        public_key[bit / 8] ^= 1 << (bit % 8);
+        assert!(
+            verify(v, &v.signature, &public_key, v.message, v.context).is_err(),
+            "bit {bit}"
+        );
+    }
+}
+
+#[test]
 fn verify_rejects_a_changed_message_context_key_or_mode() {
     for v in &VECTORS {
         let mut message = [0; 1024];
@@ -334,6 +347,20 @@ fn verify_rejects_a_response_that_is_not_reduced() {
     assert_eq!(
         verify(v, &signature, &v.public_key, v.message, v.context),
         Err(SigningError::InvalidSignatureSComponent)
+    );
+}
+
+#[test]
+fn verify_rejects_a_negated_response() {
+    let v = &VECTORS[0];
+    let mut response_bytes = [0; 56];
+    response_bytes.copy_from_slice(&v.signature[57..113]);
+    let response = super::Scalar::decode(&response_bytes).unwrap();
+    let mut signature = v.signature;
+    signature[57..113].copy_from_slice(&super::Scalar::ZERO.sub(&response).encode());
+    assert_eq!(
+        verify(v, &signature, &v.public_key, v.message, v.context),
+        Err(SigningError::Verify)
     );
 }
 
@@ -577,7 +604,7 @@ proptest! {
     fn signatures_verify(
         secret in prop::collection::vec(any::<u8>(), 57),
         message in prop::collection::vec(any::<u8>(), 0..200),
-        context in prop::collection::vec(any::<u8>(), 0..40),
+        context in prop::collection::vec(any::<u8>(), 0..256),
     ) {
         let mut secret_key = [0; 57];
         secret_key.copy_from_slice(&secret);
