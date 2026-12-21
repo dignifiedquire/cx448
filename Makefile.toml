@@ -70,6 +70,28 @@ command = "cargo"
 args = ["nextest", "run", "--locked", "--all-features"]
 env = { RUSTFLAGS = "${LIMBS32}", CARGO_TARGET_DIR = "target/limbs32" }
 
+# Runs the tests on the optimized code, with the assertions and the overflow checks of the
+# debug profile, and with the tests that are too slow for that profile.
+[tasks.test-release]
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--release", "--all-features", "--run-ignored", "all"]
+env = { RUSTFLAGS = "-C debug-assertions=on -C overflow-checks=on", CARGO_TARGET_DIR = "target/release-checked" }
+
+# Runs the tests on an x86-64 processor without AVX2, where run-time detection selects the
+# portable code. The tests of the four-way field need AVX2 and are left out. CI sets an
+# emulator as the runner. The binaries link statically, because the C library of a host may
+# itself need AVX2.
+[tasks.test-no-avx2]
+clear = true
+script = '''
+if cargo nextest run --locked --release --all-features --target x86_64-unknown-linux-musl --no-tests=pass -E 'test(=field::avx2::tests::the_processor_supports_avx2)'; then
+    echo "test-no-avx2 needs an x86-64 processor without AVX2" >&2
+    exit 1
+fi
+cargo nextest run --locked --release --all-features --target x86_64-unknown-linux-musl -E 'not (test(/field::avx2::tests::/) | test(/x448_avx2_matches_the_portable_ladder/))'
+'''
+
 # nextest does not run doctests, so this is the one place cargo test is right.
 [tasks.test-doc]
 clear = true

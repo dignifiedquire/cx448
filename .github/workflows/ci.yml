@@ -100,6 +100,51 @@ jobs:
       - run: cargo make test
       - run: cargo make test-doc
 
+  # The tests on the optimized code of both 64-bit architectures, with assertions and overflow
+  # checks, and with the tests that are too slow for the debug profile.
+  test-release:
+    name: test-release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: cargo make test-release
+
+  # The tests on an emulated x86-64 processor without AVX2, which no hosted runner is.
+  test-no-avx2:
+    runs-on: ubuntu-latest
+    env:
+      # The newest processor the emulator knows, less AVX2.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER: qemu-x86_64 -cpu max,-avx2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-user
+      - run: cargo make test-no-avx2
+
   # The tests on the toolchain of `rust-version`.
   test-msrv:
     runs-on: ubuntu-latest
