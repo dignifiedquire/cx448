@@ -174,6 +174,12 @@ const FROM_NONUNIFORM_BYTES: [([u8; 56], [u8; 56]); 16] = [
     ),
 ];
 
+/// The input `elli_patho_448` of libdecaf, `test/vectors.inc.cxx`.
+const PATHOLOGICAL_INPUT: [u8; 56] = hex!(
+    "14f0705841c7f9a5fa2c7d870789e86163e8c8dc062d398f18831ec6"
+    "8c6d7324d4b3d3e1f3518cee657988c10bcf8ea586a92ec917689b20"
+);
+
 fn point() -> impl Strategy<Value = Point> {
     prop_oneof![
         8 => prop::collection::vec(any::<u8>(), SCALAR_SER_BYTES)
@@ -238,6 +244,22 @@ fn invert_elligator_nonuniform_finds_the_preimages_of_the_identity() {
     }
 }
 
+#[test]
+fn invert_elligator_nonuniform_recovers_the_pathological_input() {
+    let p = Point::point_from_hash_nonuniform(&PATHOLOGICAL_INPUT);
+    assert!(bool::from(p.point_valid()));
+    let mut is_recovered = false;
+    for hint in Hint::ALL {
+        let recovered: Option<[u8; 56]> = p.invert_elligator_nonuniform(hint).into();
+        if let Some(recovered) = recovered {
+            let q = Point::point_from_hash_nonuniform(&recovered);
+            assert_eq!(q.point_encode(), p.point_encode(), "hint {hint:?}");
+            is_recovered |= recovered == PATHOLOGICAL_INPUT;
+        }
+    }
+    assert!(is_recovered);
+}
+
 proptest! {
     #![proptest_config(ProptestConfig::with_cases(64))]
 
@@ -264,6 +286,22 @@ proptest! {
                 seen[found] = recovered;
                 found += 1;
             }
+        }
+    }
+
+    #[test]
+    fn invert_elligator_nonuniform_ignores_torque_and_pscale(
+        ser in prop_oneof![8 => bytes56(), 1 => Just(PATHOLOGICAL_INPUT)],
+        is_torqued in any::<bool>(),
+        factor in bytes56(),
+    ) {
+        let p = Point::point_from_hash_nonuniform(&ser);
+        let torqued = if is_torqued { p.point_debugging_torque() } else { p };
+        let scaled = torqued.point_debugging_pscale(&factor);
+        for hint in Hint::ALL {
+            let expected: Option<[u8; 56]> = p.invert_elligator_nonuniform(hint).into();
+            let recovered: Option<[u8; 56]> = scaled.invert_elligator_nonuniform(hint).into();
+            prop_assert_eq!(recovered, expected, "hint {:?}", hint);
         }
     }
 
