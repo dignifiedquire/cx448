@@ -286,9 +286,17 @@ jobs:
 
   # A short run of every fuzz target, which compares cx448 with libdecaf. A recursive checkout
   # skips the submodule of libdecaf, so the job fetches it. With clang, libFuzzer sees the
-  # coverage of libdecaf as well.
+  # coverage of libdecaf as well. The x86-64 runner takes the AVX2 ladder and the x86-64 field,
+  # and the AArch64 runner the portable ladder and the reference field.
   fuzz:
-    runs-on: ubuntu-latest
+    name: fuzz (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
     env:
       CC: clang
     steps:
