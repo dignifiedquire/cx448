@@ -1,0 +1,318 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: main
+
+env:
+  CARGO_INCREMENTAL: 0
+  RUST_BACKTRACE: 1
+  # The toolchain of `rust-version` and the clippy that `cargo make clippy-pinned` uses.
+  MSRV: "1.89"
+  CLIPPY_PINNED: "1.89"
+
+# Cancels CI jobs when new commits are pushed to a PR branch
+concurrency:
+  group: ${{ github.workflow }}-${{ github.head_ref || github.run_id }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+# Every job runs one task of Makefile.toml, so that CI and `cargo make` cannot drift apart.
+# `cargo make check` runs the tasks of the `check` and `test` jobs together.
+jobs:
+  check:
+    name: ${{ matrix.task }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        task:
+          - format-check
+          - clippy
+          - hack
+          - doc
+          - bench-compile
+          - deny
+          - typos
+          - zizmor
+          - msrv
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          components: rustfmt, clippy
+      - run: rustup toolchain install "$MSRV" "$CLIPPY_PINNED" --profile minimal --component clippy
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest,cargo-deny,typos,cargo-hack,zizmor
+      - run: cargo make ${{ matrix.task }}
+
+  # The tests on every operating system and both 64-bit architectures.
+  test:
+    name: test (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+          - macos-latest
+          - windows-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      # The Windows runners have no unzip, which the tool installer needs, so this
+      # installs the two releases directly. Bump a version and its digest together.
+      - if: runner.os == 'Windows'
+        name: Install cargo-make and cargo-nextest
+        shell: pwsh
+        env:
+          CARGO_MAKE_VERSION: "0.37.24"
+          CARGO_MAKE_SHA256: "f7c757c7e147023ac86d80b134e5a59e0ed8ff032e39be3464cc4aad1e5e0f33"
+          NEXTEST_VERSION: "0.9.146"
+          NEXTEST_SHA256: "809b01f2c94d031ab6cf5f4d4a4f477c8f51b69c96ab3cb2fe4db7ecb222d0d3"
+        run: |
+          $bin = "$env:USERPROFILE\.cargo\bin"
+          Invoke-WebRequest "https://github.com/sagiegurari/cargo-make/releases/download/$env:CARGO_MAKE_VERSION/cargo-make-v$env:CARGO_MAKE_VERSION-x86_64-pc-windows-msvc.zip" -OutFile cargo-make.zip
+          if ((Get-FileHash cargo-make.zip -Algorithm SHA256).Hash -ne $env:CARGO_MAKE_SHA256) { throw "cargo-make: wrong digest" }
+          tar -xf cargo-make.zip -C $bin cargo-make.exe
+          Invoke-WebRequest "https://get.nexte.st/$env:NEXTEST_VERSION/windows-tar" -OutFile nextest.tar.gz
+          if ((Get-FileHash nextest.tar.gz -Algorithm SHA256).Hash -ne $env:NEXTEST_SHA256) { throw "cargo-nextest: wrong digest" }
+          tar -xzf nextest.tar.gz -C $bin cargo-nextest.exe
+      - if: runner.os != 'Windows'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: cargo make test
+      - run: cargo make test-doc
+
+  # The tests on the optimized code of both 64-bit architectures, with assertions and overflow
+  # checks, and with the tests that are too slow for the debug profile.
+  test-release:
+    name: test-release (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os:
+          - ubuntu-latest
+          - ubuntu-24.04-arm
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: cargo make test-release
+
+  # The tests on an emulated x86-64 processor without AVX2, which no hosted runner is.
+  test-no-avx2:
+    runs-on: ubuntu-latest
+    env:
+      # The newest processor the emulator knows, less AVX2.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_RUNNER: qemu-x86_64 -cpu max,-avx2
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: x86_64-unknown-linux-musl
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: sudo apt-get update && sudo apt-get install --yes --no-install-recommends qemu-user
+      - run: cargo make test-no-avx2
+
+  # The tests on the toolchain of `rust-version`.
+  test-msrv:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: ${{ env.MSRV }}
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: cargo make test
+
+  # The tests on a 32-bit target that the runner executes itself.
+  test-target:
+    name: test-target (${{ matrix.target }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: i686-unknown-linux-gnu
+            os: ubuntu-latest
+          - target: i686-pc-windows-msvc
+            os: windows-latest
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - if: runner.os == 'Linux'
+        run: sudo apt-get update && sudo apt-get install -y gcc-multilib
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      # The Windows runners have no unzip, which the tool installer needs, so this
+      # installs the two releases directly. Bump a version and its digest together.
+      - if: runner.os == 'Windows'
+        name: Install cargo-make and cargo-nextest
+        shell: pwsh
+        env:
+          CARGO_MAKE_VERSION: "0.37.24"
+          CARGO_MAKE_SHA256: "f7c757c7e147023ac86d80b134e5a59e0ed8ff032e39be3464cc4aad1e5e0f33"
+          NEXTEST_VERSION: "0.9.146"
+          NEXTEST_SHA256: "809b01f2c94d031ab6cf5f4d4a4f477c8f51b69c96ab3cb2fe4db7ecb222d0d3"
+        run: |
+          $bin = "$env:USERPROFILE\.cargo\bin"
+          Invoke-WebRequest "https://github.com/sagiegurari/cargo-make/releases/download/$env:CARGO_MAKE_VERSION/cargo-make-v$env:CARGO_MAKE_VERSION-x86_64-pc-windows-msvc.zip" -OutFile cargo-make.zip
+          if ((Get-FileHash cargo-make.zip -Algorithm SHA256).Hash -ne $env:CARGO_MAKE_SHA256) { throw "cargo-make: wrong digest" }
+          tar -xf cargo-make.zip -C $bin cargo-make.exe
+          Invoke-WebRequest "https://get.nexte.st/$env:NEXTEST_VERSION/windows-tar" -OutFile nextest.tar.gz
+          if ((Get-FileHash nextest.tar.gz -Algorithm SHA256).Hash -ne $env:NEXTEST_SHA256) { throw "cargo-nextest: wrong digest" }
+          tar -xzf nextest.tar.gz -C $bin cargo-nextest.exe
+      - if: runner.os != 'Windows'
+        uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-nextest
+      - run: cargo make test-target
+
+  # The tests under emulation.
+  test-cross:
+    name: test-cross (${{ matrix.target }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        target:
+          - armv7-unknown-linux-gnueabihf
+          # Thumb-2 code, which the bare-metal Thumb targets cannot run tests for.
+          - thumbv7neon-unknown-linux-gnueabihf
+          - aarch64-unknown-linux-gnu
+          # Big-endian, with limbs of 28 bits.
+          - powerpc-unknown-linux-gnu
+          # Big-endian, with limbs of 56 bits.
+          - s390x-unknown-linux-gnu
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cross
+      - run: cargo make test-cross
+
+  # The tests as WebAssembly, in wasmtime.
+  test-wasm:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          submodules: recursive
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: wasm32-wasip1
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,wasmtime
+      - run: cargo make test-wasm
+
+  # Every feature alone on targets without std and without an allocator.
+  no-std:
+    runs-on: ubuntu-latest
+    strategy:
+      matrix:
+        target:
+          - thumbv7em-none-eabi
+          - wasm32-unknown-unknown
+          - x86_64-unknown-none
+    env:
+      TARGET: ${{ matrix.target }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+          targets: ${{ matrix.target }}
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-hack
+      - run: cargo make no-std
+
+  # The analysis of `cargo make checkct`, with the same arguments, then `cargo make
+  # checkct-avx2`. The action brings ctverify, cargo-checkct and BINSEC.
+  checkct:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The repository names its commits by SHA-256, which zizmor does not accept as a pin.
+      - uses: RustCrypto/ctverify@9f7a562ca5fd254897fb49dacd4b710614b25b6ef30784d7eb6e2d0910722ca5 # zizmor: ignore[unpinned-uses] master
+        with:
+          directory: .
+          timeout: 120
+          # Several analyses at once exceed the memory of a hosted runner.
+          jobs: 1
+          checks: control-flow,memory-access,dividend,divisor
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make
+      - run: cargo make checkct-avx2
+
+  # The probes of `checkct`, compiled to WebAssembly and sampled with Wasmcop under both
+  # compilers of Wasmer. Matching samples are evidence, not a proof.
+  wasmcop:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The repository names its commits by SHA-256, which zizmor does not accept as a pin.
+      - uses: RustCrypto/ctverify@9f7a562ca5fd254897fb49dacd4b710614b25b6ef30784d7eb6e2d0910722ca5 # zizmor: ignore[unpinned-uses] master
+        with:
+          backend: wasmcop
+          directory: .

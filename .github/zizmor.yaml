@@ -1,0 +1,6 @@
+rules:
+  unpinned-uses:
+    config:
+      policies:
+        # Every action is pinned to a commit, with its version in a comment.
+        "*": hash-pin
