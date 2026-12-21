@@ -1,5 +1,10 @@
 //! The internal functions, named as in libdecaf, without any stability guarantee.
 
+/// Ed448 signatures of RFC 8032.
+pub mod eddsa {
+    pub use crate::eddsa::*;
+}
+
 /// The Elligator 2 map onto the Decaf448 group and its inverse.
 pub mod elligator {
     pub use crate::elligator::*;
