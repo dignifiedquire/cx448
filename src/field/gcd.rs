@@ -54,6 +54,36 @@ const fn sgnw(x: u64) -> u64 {
     ((x as i64) >> 63) as u64
 }
 
+/// Returns the word of all ones if `x` is zero, and zero otherwise.
+#[cfg(not(target_family = "wasm"))]
+const fn zero_mask(x: u64) -> u64 {
+    ((x | x.wrapping_neg()) >> 63).wrapping_sub(1)
+}
+
+/// Returns the word of all ones if `x` is zero, and zero otherwise.
+#[cfg(target_family = "wasm")]
+fn zero_mask(x: u64) -> u64 {
+    // Without the barrier the compiler emits a `select` of WebAssembly, which Wasmer's
+    // Singlepass compiles to a branch on `x`. On x86-64 the barrier costs 3% of an inversion.
+    core::hint::black_box((x | x.wrapping_neg()) >> 63).wrapping_sub(1)
+}
+
+/// Returns the word of all ones if `xa` is odd and below `xb`, and zero otherwise.
+#[cfg(not(target_family = "wasm"))]
+const fn swap_mask(xa: u64, xb: u64) -> u64 {
+    let (_, borrow) = sbb(xa, xb, 0);
+    (xa & 1).wrapping_neg() & borrow.wrapping_neg()
+}
+
+/// Returns the word of all ones if `xa` is odd and below `xb`, and zero otherwise.
+#[cfg(target_family = "wasm")]
+const fn swap_mask(xa: u64, xb: u64) -> u64 {
+    // The mask of the other targets becomes a `select` of WebAssembly, as in `zero_mask`. On
+    // x86-64 this form costs 4% of an inversion.
+    let (_, borrow) = sbb(xa, xb, 0);
+    (xa & borrow).wrapping_neg()
+}
+
 /// Returns the leading zeros of `x` without a branch and without an instruction whose time may
 /// depend on `x`.
 const fn lzcnt(x: u64) -> u64 {
@@ -109,7 +139,7 @@ fn approximate(a: &[u64; 7], b: &[u64; 7]) -> (u64, u64) {
         b_lo ^= (b_lo ^ bw) & c_lo;
         c_lo = c_hi;
         let mw = aw | bw;
-        c_hi &= ((mw | mw.wrapping_neg()) >> 63).wrapping_sub(1);
+        c_hi &= zero_mask(mw);
     }
 
     // With `c_lo` clear, two words of each were taken. With `c_lo` set, both values fit in one
@@ -130,8 +160,7 @@ fn inner_steps(mut xa: u64, mut xb: u64) -> [u64; 4] {
     let mut fg1 = 1u64 << 32;
     for _ in 0..INNER {
         let a_odd = (xa & 1).wrapping_neg();
-        let (_, borrow) = sbb(xa, xb, 0);
-        let swap = a_odd & borrow.wrapping_neg();
+        let swap = swap_mask(xa, xb);
         let t1 = swap & (xa ^ xb);
         xa ^= t1;
         xb ^= t1;
