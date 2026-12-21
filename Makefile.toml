@@ -70,6 +70,14 @@ command = "cargo"
 args = ["nextest", "run", "--locked", "--all-features"]
 env = { RUSTFLAGS = "${LIMBS32}", CARGO_TARGET_DIR = "target/limbs32" }
 
+# Runs the tests on the optimized code, with the assertions and the overflow checks of the
+# debug profile, and with the tests that are too slow for that profile.
+[tasks.test-release]
+clear = true
+command = "cargo"
+args = ["nextest", "run", "--locked", "--release", "--all-features", "--run-ignored", "all"]
+env = { RUSTFLAGS = "-C debug-assertions=on -C overflow-checks=on", CARGO_TARGET_DIR = "target/release-checked" }
+
 # nextest does not run doctests, so this is the one place cargo test is right.
 [tasks.test-doc]
 clear = true
