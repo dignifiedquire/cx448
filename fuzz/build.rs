@@ -172,8 +172,11 @@ fn main() {
     let tables = generated.join("ed448goldilocks/decaf_tables.c");
     let file = File::create(&tables)
         .unwrap_or_else(|error| fail(&format!("{}: {error}", tables.display())));
+    // The table generator never frees its tables, and a leak detector would fail it for that.
     run(
-        Command::new(&table_generator).stdout(Stdio::from(file)),
+        Command::new(&table_generator)
+            .env("ASAN_OPTIONS", "detect_leaks=0")
+            .stdout(Stdio::from(file)),
         "the table generator of libdecaf",
     );
 
