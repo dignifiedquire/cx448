@@ -213,6 +213,11 @@ fn hash_final<const N: usize>(hash: &mut Shake256) -> [u8; N] {
 fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, SignatureError> {
     let context_len =
         u8::try_from(context.len()).map_err(|_| SignatureError::PrehashedContextLength)?;
+    Ok(hash_init_with_dom_len(mode, context, context_len))
+}
+
+/// Returns the hash state after `dom4` for a context whose length is `context_len`.
+fn hash_init_with_dom_len(mode: Mode, context: &[u8], context_len: u8) -> Shake256 {
     let mut hash = Shake256::default();
 
     let phflag = match mode {
@@ -225,7 +230,7 @@ fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, SignatureE
     if context_len > 0 {
         hash.update(context);
     }
-    Ok(hash)
+    hash
 }
 
 /// Returns the hash state to feed a message to before [`decaf_ed448_sign_prehash`].
@@ -290,7 +295,16 @@ fn decaf_ed448_sign_internal(
 ) -> Result<Signature, SignatureError> {
     // The context is checked first, so that no secret is live when it is refused.
     let dom = hash_init_with_dom(mode, context)?;
+    Ok(sign_with_dom(privkey, pubkey, message, dom))
+}
 
+/// Returns the signature of `message` with the hash state `dom`, which has absorbed `dom4`.
+fn sign_with_dom(
+    privkey: &PrivateKey,
+    pubkey: &EddsaPoint,
+    message: &[u8],
+    dom: Shake256,
+) -> Signature {
     // Schedule the secret key
     let mut expanded: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_hash(&privkey.0);
     let (secret_scalar_ser, seed) = expanded.split_at(DECAF_EDDSA_448_PRIVATE_BYTES);
@@ -339,7 +353,7 @@ fn decaf_ed448_sign_internal(
     s[..SCALAR_SER_BYTES].copy_from_slice(&challenge_scalar.encode());
 
     decaf_bzero!(secret_scalar, nonce_scalar, challenge_scalar);
-    Ok(Signature { r: nonce_point, s })
+    Signature { r: nonce_point, s }
 }
 
 /// Returns the signature of `message` under `privkey`, whose public key is `pubkey`.
@@ -423,6 +437,12 @@ impl Keypair {
     /// Returns the private key.
     pub fn decaf_ed448_keypair_extract_private_key(&self) -> PrivateKey {
         self.privkey.clone()
+    }
+
+    /// Returns the signature of `message` in the mode Ed448 with an empty context.
+    pub(crate) fn sign_without_context(&self, message: &[u8]) -> Signature {
+        let dom = hash_init_with_dom_len(Mode::Ed448, &[], 0);
+        sign_with_dom(&self.privkey, &self.pubkey, message, dom)
     }
 
     /// Returns the signature of `message`.
