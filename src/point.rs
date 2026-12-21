@@ -6,6 +6,19 @@
 //! their names.
 
 #![allow(
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use,
+    reason = "the functions keep the shape of libdecaf"
+)]
+#![cfg_attr(
+    not(feature = "hazmat"),
+    allow(unreachable_pub, reason = "the hazmat feature exports the items")
+)]
+#![cfg_attr(
+    not(any(feature = "hazmat", test)),
+    allow(dead_code, reason = "the public types do not use every function")
+)]
+#![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_lossless,
@@ -61,19 +74,19 @@ const COFACTOR: u8 = 4;
 const DECAF_X448_ENCODE_RATIO: u32 = 2;
 
 /// The bytes of an X448 public key.
-pub const X_PUBLIC_BYTES: usize = SER_BYTES;
+pub(crate) const X_PUBLIC_BYTES: usize = SER_BYTES;
 
 /// The bytes of an X448 private key.
-pub const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
+pub(crate) const X_PRIVATE_BYTES: usize = X_PUBLIC_BYTES;
 
 /// The bits of an X448 private key, RFC 7748, section 5.
 const X_PRIVATE_BITS: usize = 448;
 
 /// The bytes of an Ed448 public key, RFC 8032, section 5.2.5.
-pub const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
+pub(crate) const DECAF_EDDSA_448_PUBLIC_BYTES: usize = 57;
 
 /// The bytes of an Ed448 private key.
-pub const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
+pub(crate) const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_BYTES;
 
 /// The u-coordinate of a point of Curve448 as X448 encodes it: a public key or a shared
 /// secret.
@@ -177,7 +190,7 @@ pub struct Niels {
 /// Its first three coordinates are not a [`Niels`] point, which is why this type does not
 /// hold one: they are scaled by `2 * z`.
 #[derive(Clone, Copy, Debug)]
-pub struct PNiels {
+pub(crate) struct PNiels {
     a: FieldElement,
     b: FieldElement,
     c: FieldElement,
@@ -300,8 +313,7 @@ fn recode_wnaf<const TABLE_BITS: usize, const N: usize>(
     for w in 1..(SCALAR_BITS - 1) / 16 + 3 {
         if w < (SCALAR_BITS - 1) / 16 + 1 {
             // Refill the 16 high bits of current
-            current +=
-                u64::from(((limbs[w / B_OVER_16] >> (16 * (w % B_OVER_16))) << 16) as u32);
+            current += u64::from(((limbs[w / B_OVER_16] >> (16 * (w % B_OVER_16))) << 16) as u32);
         }
 
         while current & 0xFFFF != 0 {
@@ -882,12 +894,7 @@ impl Point {
     }
 
     /// Returns `scalarb * self + scalarc * c`.
-    pub fn point_double_scalarmul(
-        &self,
-        scalarb: &Scalar,
-        c: &Self,
-        scalarc: &Scalar,
-    ) -> Self {
+    pub fn point_double_scalarmul(&self, scalarb: &Scalar, c: &Self, scalarc: &Scalar) -> Self {
         const WINDOW: usize = DECAF_WINDOW_BITS;
         const NTABLE: usize = 1 << (WINDOW - 1);
 
@@ -1166,9 +1173,7 @@ impl Point {
     }
 
     /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
-    pub fn point_mul_by_ratio_and_encode_like_eddsa(
-        &self,
-    ) -> EddsaPoint {
+    pub fn point_mul_by_ratio_and_encode_like_eddsa(&self) -> EddsaPoint {
         // The point is now on the twisted curve. Move it to untwisted.
         let q = self;
 
@@ -1204,9 +1209,7 @@ impl Point {
 
     /// Returns the point with the given Ed448 encoding, mapped to the twisted curve, and
     /// whether the encoding is valid.
-    pub fn point_decode_like_eddsa_and_mul_by_ratio(
-        enc: &EddsaPoint,
-    ) -> CtOption<Self> {
+    pub fn point_decode_like_eddsa_and_mul_by_ratio(enc: &EddsaPoint) -> CtOption<Self> {
         let mut enc2 = enc.0;
 
         let low = !(enc2[DECAF_EDDSA_448_PRIVATE_BYTES - 1] & 0x80).ct_eq(&0);
@@ -1344,7 +1347,10 @@ impl Point {
             contv += 1;
         } else if i == control_pre[0].power && i >= 0 {
             combo = Self::pniels_to_pt(&precmp_var[(control_var[0].addend >> 1) as usize]);
-            combo.add_niels_to_pt(&wnaf_base[(control_pre[0].addend >> 1) as usize], ExtendedT::skip_if(i != 0));
+            combo.add_niels_to_pt(
+                &wnaf_base[(control_pre[0].addend >> 1) as usize],
+                ExtendedT::skip_if(i != 0),
+            );
             contv += 1;
             contp += 1;
         } else {
@@ -1364,9 +1370,15 @@ impl Point {
                 debug_assert!(addend != 0);
 
                 if addend > 0 {
-                    combo.add_pniels_to_pt(&precmp_var[(addend >> 1) as usize], ExtendedT::skip_if(i != 0 && !cp));
+                    combo.add_pniels_to_pt(
+                        &precmp_var[(addend >> 1) as usize],
+                        ExtendedT::skip_if(i != 0 && !cp),
+                    );
                 } else {
-                    combo.sub_pniels_from_pt(&precmp_var[(-addend >> 1) as usize], ExtendedT::skip_if(i != 0 && !cp));
+                    combo.sub_pniels_from_pt(
+                        &precmp_var[(-addend >> 1) as usize],
+                        ExtendedT::skip_if(i != 0 && !cp),
+                    );
                 }
                 contv += 1;
             }
@@ -1376,9 +1388,15 @@ impl Point {
                 debug_assert!(addend != 0);
 
                 if addend > 0 {
-                    combo.add_niels_to_pt(&wnaf_base[(addend >> 1) as usize], ExtendedT::skip_if(i != 0));
+                    combo.add_niels_to_pt(
+                        &wnaf_base[(addend >> 1) as usize],
+                        ExtendedT::skip_if(i != 0),
+                    );
                 } else {
-                    combo.sub_niels_from_pt(&wnaf_base[(-addend >> 1) as usize], ExtendedT::skip_if(i != 0));
+                    combo.sub_niels_from_pt(
+                        &wnaf_base[(-addend >> 1) as usize],
+                        ExtendedT::skip_if(i != 0),
+                    );
                 }
                 contp += 1;
             }
@@ -1629,10 +1647,7 @@ impl Backend {
 
 /// Returns the u-coordinate of `scalar` times the point with u-coordinate `base`, and whether
 /// it is nonzero.
-pub fn decaf_x448(
-    base: &XCoordinate,
-    scalar: &XPrivateKey,
-) -> CtOption<XCoordinate> {
+pub fn decaf_x448(base: &XCoordinate, scalar: &XPrivateKey) -> CtOption<XCoordinate> {
     match Backend::detect() {
         #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
         Backend::Avx2(avx2) => decaf_x448_avx2(base, scalar, avx2),
@@ -1643,11 +1658,7 @@ pub fn decaf_x448(
 /// Returns [`decaf_x448`] by the four-way ladder of Nath and Sarkar, "Efficient 4-way
 /// vectorizations of the Montgomery ladder" (ePrint 2020/378), Algorithm 7.
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-fn decaf_x448_avx2(
-    base: &XCoordinate,
-    scalar: &XPrivateKey,
-    avx2: Avx2,
-) -> CtOption<XCoordinate> {
+fn decaf_x448_avx2(base: &XCoordinate, scalar: &XPrivateKey, avx2: Avx2) -> CtOption<XCoordinate> {
     let mut x1 = FieldElement::deserialize_reduce(&base.0);
     let (zero, one) = (FieldElement::ZERO, FieldElement::ONE);
     let mut ladder_base = FieldElementX4::new(&[zero, zero, one, x1], avx2);
@@ -1685,10 +1696,7 @@ fn decaf_x448_avx2(
 }
 
 /// Returns [`decaf_x448`] by the ladder of libdecaf, one field element at a time.
-fn decaf_x448_portable(
-    base: &XCoordinate,
-    scalar: &XPrivateKey,
-) -> CtOption<XCoordinate> {
+fn decaf_x448_portable(base: &XCoordinate, scalar: &XPrivateKey) -> CtOption<XCoordinate> {
     // The field fills its bytes, so no bit of the input x-coordinate is masked off.
     let mut x1 = FieldElement::deserialize_reduce(&base.0);
     let mut x2 = FieldElement::ONE;
@@ -1754,9 +1762,7 @@ fn decaf_x448_portable(
 }
 
 /// Returns the X448 public key of the point with the given Ed448 encoding.
-pub fn decaf_ed448_convert_public_key_to_x448(
-    ed: &EddsaPoint,
-) -> XCoordinate {
+pub fn decaf_ed448_convert_public_key_to_x448(ed: &EddsaPoint) -> XCoordinate {
     let mut ser = [0; SER_BYTES];
     ser.copy_from_slice(&ed.0[..SER_BYTES]);
     let mut y = FieldElement::deserialize_reduce(&ser);

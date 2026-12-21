@@ -2,21 +2,23 @@ use core::hint::black_box;
 
 use checkct_macros::checkct;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-use cx448::field::avx2::{Avx2, FieldElementX4, LadderScratch};
+use cx448::hazmat::field::avx2::{Avx2, FieldElementX4, LadderScratch};
 use cx448::{
     CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
-    eddsa::{
-        Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
-        decaf_ed448_derive_public_key,
-    },
-    elligator::Hint,
     ff::Field,
-    field::FieldElement,
-    point::{
-        DECAF_X448_BASE_POINT, Identity, Point, Precomputed, XCoordinate, XPrivateKey, decaf_x448,
-        decaf_x448_derive_public_key,
+    hazmat::{
+        eddsa::{
+            Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
+            decaf_ed448_derive_public_key,
+        },
+        elligator::Hint,
+        field::FieldElement,
+        point::{
+            DECAF_X448_BASE_POINT, Identity, Point, Precomputed, XCoordinate, XPrivateKey,
+            decaf_x448, decaf_x448_derive_public_key,
+        },
+        scalar::Scalar,
     },
-    scalar::Scalar,
 };
 
 use crate::rng::{PrivateRng, PublicRng};

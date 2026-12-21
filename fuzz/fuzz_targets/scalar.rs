@@ -1,7 +1,7 @@
 //! A sequence of scalar operations, on reduced and unreduced scalars.
 #![no_main]
 
-use cx448::scalar::Scalar;
+use cx448::hazmat::scalar::Scalar;
 use cx448_fuzz::{input::Input, libdecaf, pair::ScalarPair};
 use libfuzzer_sys::fuzz_target;
 

@@ -1,7 +1,7 @@
 //! A sequence of point operations and scalar multiplications, on fuzzed points and scalars.
 #![no_main]
 
-use cx448::{point::Point, scalar::Scalar};
+use cx448::hazmat::{point::Point, scalar::Scalar};
 use cx448_fuzz::{
     input::Input,
     libdecaf,

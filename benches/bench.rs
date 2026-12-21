@@ -6,7 +6,7 @@
 use core::{array, hint::black_box};
 
 use criterion::{BatchSize, Criterion, criterion_group, criterion_main};
-use cx448::{
+use cx448::hazmat::{
     eddsa::{Keypair, Mode, PrivateKey, decaf_ed448_derive_public_key, decaf_ed448_verify},
     field::FieldElement,
     point::{
@@ -72,7 +72,7 @@ fn field(c: &mut Criterion) {
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 fn field_x4(c: &mut Criterion) {
-    use cx448::field::avx2::{Avx2, FieldElementX4, LadderScratch};
+    use cx448::hazmat::field::avx2::{Avx2, FieldElementX4, LadderScratch};
     use subtle::Choice;
 
     let Some(avx2) = Avx2::detect() else {

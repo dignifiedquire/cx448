@@ -4,8 +4,21 @@
 //! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
 //! their names.
 
-use core::error::Error;
-use core::fmt;
+#![allow(
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use,
+    reason = "the functions keep the shape of libdecaf"
+)]
+#![cfg_attr(
+    not(feature = "hazmat"),
+    allow(unreachable_pub, reason = "the hazmat feature exports the items")
+)]
+#![cfg_attr(
+    not(any(feature = "hazmat", test)),
+    allow(dead_code, reason = "the public types do not use every function")
+)]
+
+use core::{error::Error, fmt};
 
 use shake::{
     Shake256,
@@ -22,7 +35,7 @@ use crate::{
 };
 
 /// The bytes of a signature.
-pub const DECAF_EDDSA_448_SIGNATURE_BYTES: usize =
+pub(crate) const DECAF_EDDSA_448_SIGNATURE_BYTES: usize =
     DECAF_EDDSA_448_PUBLIC_BYTES + DECAF_EDDSA_448_PRIVATE_BYTES;
 
 /// The factor an encoded point is multiplied by, `eddsa_encode_ratio` of libdecaf.
@@ -35,7 +48,7 @@ const EDDSA_DECODE_RATIO: u32 = 4 / EDDSA_ENCODE_RATIO;
 const COFACTOR: u8 = 4;
 
 /// The bytes of a prehashed message, RFC 8032, section 5.2.
-pub const EDDSA_PREHASH_BYTES: usize = 64;
+pub(crate) const EDDSA_PREHASH_BYTES: usize = 64;
 
 /// The prefix of `dom4`, RFC 8032, section 2.
 const DOM_S: &[u8] = b"SigEd448";
@@ -182,7 +195,8 @@ fn hash_final<const N: usize>(hash: Shake256) -> [u8; N] {
 }
 
 fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, SigningError> {
-    let context_len = u8::try_from(context.len()).map_err(|_| SigningError::PrehashedContextLength)?;
+    let context_len =
+        u8::try_from(context.len()).map_err(|_| SigningError::PrehashedContextLength)?;
     let mut hash = Shake256::default();
 
     let phflag = match mode {
@@ -204,18 +218,14 @@ pub fn decaf_ed448_prehash_init() -> Shake256 {
 }
 
 /// Returns the X448 private key of an Ed448 private key.
-pub fn decaf_ed448_convert_private_key_to_x448(
-    ed: &PrivateKey,
-) -> XPrivateKey {
+pub fn decaf_ed448_convert_private_key_to_x448(ed: &PrivateKey) -> XPrivateKey {
     // pass the private key through hash_hash function
     // and keep the first DECAF_X448_PRIVATE_BYTES bytes
     XPrivateKey(hash_hash(&ed.0))
 }
 
 /// Returns the public key of `privkey`.
-pub fn decaf_ed448_derive_public_key(
-    privkey: &PrivateKey,
-) -> EddsaPoint {
+pub fn decaf_ed448_derive_public_key(privkey: &PrivateKey) -> EddsaPoint {
     derive_public_key_and_point(privkey).0
 }
 
@@ -352,8 +362,13 @@ pub fn decaf_ed448_sign_prehash(
     }
 
     let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-    let signature =
-        decaf_ed448_sign_internal(privkey, &rederived_pubkey, &hash_output, Mode::Ed448ph, context);
+    let signature = decaf_ed448_sign_internal(
+        privkey,
+        &rederived_pubkey,
+        &hash_output,
+        Mode::Ed448ph,
+        context,
+    );
     decaf_bzero!(hash_output);
     signature
 }
@@ -385,16 +400,12 @@ impl Keypair {
     }
 
     /// Returns the public key.
-    pub fn decaf_ed448_keypair_extract_public_key(
-        &self,
-    ) -> EddsaPoint {
+    pub fn decaf_ed448_keypair_extract_public_key(&self) -> EddsaPoint {
         self.pubkey
     }
 
     /// Returns the private key.
-    pub fn decaf_ed448_keypair_extract_private_key(
-        &self,
-    ) -> PrivateKey {
+    pub fn decaf_ed448_keypair_extract_private_key(&self) -> PrivateKey {
         self.privkey.clone()
     }
 
@@ -461,7 +472,7 @@ pub fn decaf_ed448_verify(
 /// # Errors
 ///
 /// If the signature does not verify, or `context` is longer than 255 bytes.
-pub fn verify_decoded(
+pub(crate) fn verify_decoded(
     signature: &Signature,
     pubkey: &EddsaPoint,
     pk_point: &Point,
@@ -535,7 +546,7 @@ pub fn decaf_ed448_verify_prehash(
 /// # Errors
 ///
 /// If the signature does not verify, or `context` is longer than 255 bytes.
-pub fn verify_prehash_decoded(
+pub(crate) fn verify_prehash_decoded(
     signature: &Signature,
     pubkey: &EddsaPoint,
     pk_point: &Point,
@@ -543,7 +554,14 @@ pub fn verify_prehash_decoded(
     context: &[u8],
 ) -> Result<(), SigningError> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
-    verify_decoded(signature, pubkey, pk_point, &hash_output, Mode::Ed448ph, context)
+    verify_decoded(
+        signature,
+        pubkey,
+        pk_point,
+        &hash_output,
+        Mode::Ed448ph,
+        context,
+    )
 }
 
 #[cfg(test)]

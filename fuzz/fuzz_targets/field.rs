@@ -1,7 +1,7 @@
 //! A sequence of field operations, on reduced and unreduced elements.
 #![no_main]
 
-use cx448::field::FieldElement;
+use cx448::hazmat::field::FieldElement;
 use cx448_fuzz::{input::Input, libdecaf, pair::FieldPair};
 use libfuzzer_sys::fuzz_target;
 

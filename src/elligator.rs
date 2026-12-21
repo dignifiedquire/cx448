@@ -4,6 +4,20 @@
 //! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
 //! their names.
 
+#![allow(
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use,
+    reason = "the functions keep the shape of libdecaf"
+)]
+#![cfg_attr(
+    not(feature = "hazmat"),
+    allow(unreachable_pub, reason = "the hazmat feature exports the items")
+)]
+#![cfg_attr(
+    not(any(feature = "hazmat", test)),
+    allow(dead_code, reason = "the public types do not use every function")
+)]
+
 use subtle::{Choice, CtOption};
 
 use crate::{

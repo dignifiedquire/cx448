@@ -3,13 +3,15 @@
 
 use cx448::{
     SigningError, SigningKey,
-    eddsa::{
-        Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
-        decaf_ed448_derive_public_key, decaf_ed448_prehash_init, decaf_ed448_sign,
-        decaf_ed448_sign_prehash, decaf_ed448_verify, decaf_ed448_verify_prehash,
-        derive_public_key_and_point,
+    hazmat::{
+        eddsa::{
+            Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
+            decaf_ed448_derive_public_key, decaf_ed448_prehash_init, decaf_ed448_sign,
+            decaf_ed448_sign_prehash, decaf_ed448_verify, decaf_ed448_verify_prehash,
+            derive_public_key_and_point,
+        },
+        point::{EddsaPoint, decaf_ed448_convert_public_key_to_x448},
     },
-    point::{EddsaPoint, decaf_ed448_convert_public_key_to_x448},
     shake::digest::Update,
 };
 use cx448_fuzz::{input::Input, libdecaf};
@@ -56,7 +58,7 @@ fuzz_target!(|data: &[u8]| {
         "derive_public_key_and_point point"
     );
 
-    let bytes = |signature: Result<cx448::eddsa::Signature, SigningError>| {
+    let bytes = |signature: Result<cx448::hazmat::eddsa::Signature, SigningError>| {
         signature
             .expect("a context of at most 255 bytes and the matching key sign")
             .to_bytes()

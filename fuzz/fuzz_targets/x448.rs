@@ -2,7 +2,7 @@
 #![no_main]
 
 use cx448::{
-    point::{
+    hazmat::point::{
         XCoordinate, XPrivateKey, decaf_x448, decaf_x448_derive_public_key, decaf_x448_generate_key,
     },
     x448,

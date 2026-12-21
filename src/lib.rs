@@ -2,32 +2,18 @@
 #![doc = include_str!("../README.md")]
 #![deny(unsafe_code)]
 
-/// Declares a module that only the `hazmat` feature makes public.
-macro_rules! hazmat_mod {
-    ($($name:ident),*) => {
-        $(
-            #[cfg(feature = "hazmat")]
-            #[doc(hidden)]
-            #[allow(
-                clippy::must_use_candidate,
-                clippy::return_self_not_must_use,
-                reason = "the functions keep the shape of libdecaf"
-            )]
-            pub mod $name;
-            #[cfg(not(feature = "hazmat"))]
-            #[cfg_attr(not(test), allow(dead_code, reason = "the public types do not use every function"))]
-            #[allow(unreachable_pub, reason = "the items are public under the hazmat feature")]
-            mod $name;
-        )*
-    };
-}
-
-hazmat_mod!(eddsa, elligator, field, point, scalar);
-
 mod decaf;
+mod eddsa;
 mod edwards;
+mod elligator;
+mod field;
+#[cfg(feature = "hazmat")]
+#[doc(hidden)]
+pub mod hazmat;
+mod point;
 #[cfg(feature = "ff")]
 mod repr;
+mod scalar;
 mod scalars;
 mod sign;
 pub mod x448;

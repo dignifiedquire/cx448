@@ -1,6 +1,6 @@
 //! Ed448 points in the encoding of RFC 8032, built to feed both decoders.
 
-use cx448::{
+use cx448::hazmat::{
     field::FieldElement,
     point::{Point, Precomputed},
     scalar::Scalar,

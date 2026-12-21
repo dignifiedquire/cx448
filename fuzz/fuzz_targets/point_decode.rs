@@ -1,7 +1,7 @@
 //! The Decaf448 and Ed448 decoders, and every encoding of the points they return.
 #![no_main]
 
-use cx448::point::{EddsaPoint, Identity, Point, decaf_ed448_convert_public_key_to_x448};
+use cx448::hazmat::point::{EddsaPoint, Identity, Point, decaf_ed448_convert_public_key_to_x448};
 use cx448_fuzz::{
     input::Input,
     libdecaf,

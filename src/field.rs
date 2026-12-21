@@ -3,12 +3,24 @@
 //! The functions follow `field.h`, `f_generic.tmpl.c` and `p448/f_arithmetic.c` of libdecaf
 //! (Copyright (c) 2014 Cryptography Research, Inc., MIT License), and keep their names.
 
-use core::hint;
-use core::array;
+#![allow(
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use,
+    reason = "the functions keep the shape of libdecaf"
+)]
+#![cfg_attr(
+    not(feature = "hazmat"),
+    allow(unreachable_pub, reason = "the hazmat feature exports the items")
+)]
+#![cfg_attr(
+    not(any(feature = "hazmat", test)),
+    allow(dead_code, reason = "the public types do not use every function")
+)]
 
-use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
+use core::{array, hint};
 
 use arch::{DoubleWord, LIMB_BITS, Limbs, MODULUS, SignedDoubleWord, Word};
+use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 /// Declares a backend this build does not use, for the tests of its arithmetic.
 macro_rules! other_arch {

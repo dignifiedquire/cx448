@@ -5,6 +5,19 @@
 //! Cryptography Research, Inc., MIT License), and keep their names.
 
 #![allow(
+    clippy::must_use_candidate,
+    clippy::return_self_not_must_use,
+    reason = "the functions keep the shape of libdecaf"
+)]
+#![cfg_attr(
+    not(feature = "hazmat"),
+    allow(unreachable_pub, reason = "the hazmat feature exports the items")
+)]
+#![cfg_attr(
+    not(any(feature = "hazmat", test)),
+    allow(dead_code, reason = "the public types do not use every function")
+)]
+#![allow(
     clippy::cast_possible_truncation,
     clippy::cast_possible_wrap,
     clippy::cast_lossless,
@@ -47,13 +60,13 @@ cpubits::cpubits! {
 const WBITS: u32 = Word::BITS;
 
 /// The bits of the group order `l`, `scalar_bits` of libdecaf's `curve_data.py`.
-pub const SCALAR_BITS: usize = 446;
+pub(crate) const SCALAR_BITS: usize = 446;
 
 /// The limbs of a scalar.
-pub const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
+pub(crate) const SCALAR_LIMBS: usize = SCALAR_BITS.div_ceil(WBITS as usize);
 
 /// The bytes of an encoded scalar.
-pub const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
+pub(crate) const SCALAR_SER_BYTES: usize = SCALAR_BITS.div_ceil(8);
 
 /// `-1 / l` modulo the limb, as in `scalar.tmpl.c` of libdecaf.
 const MONTGOMERY_FACTOR: Word = 0x03bd_440f_ae91_8bc5_u64 as Word;

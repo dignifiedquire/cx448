@@ -1,9 +1,9 @@
 //! A value held by cx448 and by libdecaf, so that an operation runs on both.
 
-use cx448::{
+use cx448::hazmat::{
     elligator::Hint,
-    field, point,
-    point::{EddsaPoint, Identity, Precomputed},
+    field,
+    point::{self, EddsaPoint, Identity, Precomputed},
     scalar,
 };
 

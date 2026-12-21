@@ -6,9 +6,13 @@
 
 use cx448::{
     Signature, VerifyingKey,
-    eddsa::{self, Mode, decaf_ed448_prehash_init, decaf_ed448_verify, decaf_ed448_verify_prehash},
-    point::EddsaPoint,
-    scalar::Scalar,
+    hazmat::{
+        eddsa::{
+            self, Mode, decaf_ed448_prehash_init, decaf_ed448_verify, decaf_ed448_verify_prehash,
+        },
+        point::EddsaPoint,
+        scalar::Scalar,
+    },
     shake::{
         Shake256,
         digest::{ExtendableOutput, Update, XofReader},
