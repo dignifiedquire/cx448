@@ -4,7 +4,7 @@
 The multiples of 2^225 times the generator are not in libdecaf. They are computed here from
 libdecaf's generator, by a routine that must first reproduce libdecaf's own odd multiples.
 
-Usage: research/gen-tables.py research/refs/libdecaf/src/ed448goldilocks/decaf_tables.c
+Usage: tools/gen-tables.py <libdecaf>/src/ed448goldilocks/decaf_tables.c
 The tests of the crate recompute the three tables and compare them with this file.
 """
 import re
@@ -77,7 +77,7 @@ def table(name, doc, entries):
     return out + "];\n"
 
 
-out = "//! Multiples of the generator, written by `research/gen-tables.py` from libdecaf.\n\n"
+out = "//! Multiples of the generator, written by `tools/gen-tables.py` from libdecaf.\n\n"
 out += "use super::Niels;\nuse crate::field::FieldElement;\n\n"
 out += table("PRECOMPUTED_BASE", "The comb tables of the generator: 5 combs of 5 teeth, 18 apart.", comb)
 out += "\n"
@@ -85,7 +85,7 @@ out += table("PRECOMPUTED_WNAF", "The odd multiples 1 to 63 of the generator.", 
 out += "\n"
 out += table(
     f"PRECOMPUTED_WNAF_{SPLIT}",
-    f"The odd multiples 1 to 63 of `2^{SPLIT}` times the generator, computed by `research/gen-tables.py`.",
+    f"The odd multiples 1 to 63 of `2^{SPLIT}` times the generator, computed by `tools/gen-tables.py`.",
     wnaf_split,
 )
 open("src/point/tables.rs", "w").write(out)
