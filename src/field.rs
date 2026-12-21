@@ -328,7 +328,7 @@ impl FieldElement {
         CtOption::new(x, is_canonical)
     }
 
-    /// Returns the element with the given little-endian bytes, reduced modulo `p`.
+    /// Returns the element with the given little-endian bytes, which may be `p` or more.
     pub fn deserialize_reduce(serial: &[u8; SER_BYTES]) -> Self {
         let (x, _) = Self::deserialize_with_flag(serial);
         x
