@@ -94,7 +94,7 @@ pub(super) fn verify_with_full_size_scalars(
     hash.update(&signature.r.0);
     hash.update(public_key);
     hash.update(message);
-    let challenge: [u8; 114] = super::hash_final(hash);
+    let challenge: [u8; 114] = super::hash_final(&mut hash);
     let challenge_scalar = super::Scalar::ZERO.sub(&super::Scalar::decode_long(&challenge));
 
     let (response, rest) = signature.s.split_at(super::SCALAR_SER_BYTES);
@@ -166,7 +166,7 @@ fn sign_with_nonce_point(
     hash.update(nonce_point);
     hash.update(public_key);
     hash.update(message);
-    let challenge: [u8; 114] = super::hash_final(hash);
+    let challenge: [u8; 114] = super::hash_final(&mut hash);
     let response = super::Scalar::decode_long(&challenge)
         .mul(secret)
         .add(nonce);
@@ -390,7 +390,7 @@ fn verify_rejects_a_nonce_point_of_the_identity() {
     hash.update(&signature[..57]);
     hash.update(&v.public_key);
     hash.update(v.message);
-    let challenge: [u8; 114] = super::hash_final(hash);
+    let challenge: [u8; 114] = super::hash_final(&mut hash);
     let response = super::Scalar::decode_long(&challenge).mul(&secret_scalar);
     signature[57..113].copy_from_slice(&response.encode());
 

@@ -21,7 +21,7 @@ use core::{error::Error, fmt};
 
 use shake::{
     Shake256,
-    digest::{ExtendableOutput, Update, XofReader},
+    digest::{ExtendableOutputReset, Update, XofReader},
 };
 use subtle::ConstantTimeEq;
 
@@ -197,13 +197,13 @@ fn clamp(secret_scalar_ser: &mut [u8; DECAF_EDDSA_448_PRIVATE_BYTES]) {
 fn hash_hash<const N: usize>(input: &[u8]) -> [u8; N] {
     let mut hash = Shake256::default();
     hash.update(input);
-    hash_final(hash)
+    hash_final(&mut hash)
 }
 
 /// Returns `N` bytes of `hash`.
-fn hash_final<const N: usize>(hash: Shake256) -> [u8; N] {
+fn hash_final<const N: usize>(hash: &mut Shake256) -> [u8; N] {
     let mut out = [0; N];
-    hash.finalize_xof().read(&mut out);
+    hash.finalize_xof_reset().read(&mut out);
     out
 }
 
@@ -304,7 +304,7 @@ fn decaf_ed448_sign_internal(
     decaf_bzero!(expanded);
 
     // Decode the nonce
-    let mut nonce: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
+    let mut nonce: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(&mut hash);
     let mut nonce_scalar = Scalar::decode_long(&nonce);
     decaf_bzero!(nonce);
 
@@ -325,7 +325,7 @@ fn decaf_ed448_sign_internal(
     hash.update(&nonce_point.0);
     hash.update(&pubkey.0);
     hash.update(message);
-    let mut challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
+    let mut challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(&mut hash);
     let mut challenge_scalar = Scalar::decode_long(&challenge);
     decaf_bzero!(challenge);
 
@@ -374,7 +374,7 @@ pub fn decaf_ed448_sign_prehash(
         return Err(SignatureError::MismatchedPublicKey);
     }
 
-    let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+    let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(&mut hash.clone());
     let signature = decaf_ed448_sign_internal(
         privkey,
         &rederived_pubkey,
@@ -446,7 +446,7 @@ impl Keypair {
         hash: &Shake256,
         context: &[u8],
     ) -> Result<Signature, SignatureError> {
-        let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+        let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(&mut hash.clone());
         let signature = decaf_ed448_sign_internal(
             &self.privkey,
             &self.pubkey,
@@ -503,7 +503,7 @@ pub(crate) fn verify_decoded(
     hash.update(&signature.r.0);
     hash.update(&pubkey.0);
     hash.update(message);
-    let challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(hash);
+    let challenge: [u8; 2 * DECAF_EDDSA_448_PRIVATE_BYTES] = hash_final(&mut hash);
     let challenge_scalar = Scalar::decode_long(&challenge);
     let challenge_scalar = Scalar::ZERO.sub(&challenge_scalar);
 
@@ -549,7 +549,7 @@ pub fn decaf_ed448_verify_prehash(
     hash: &Shake256,
     context: &[u8],
 ) -> Result<(), SignatureError> {
-    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(&mut hash.clone());
     decaf_ed448_verify(signature, pubkey, &hash_output, Mode::Ed448ph, context)
 }
 
@@ -566,7 +566,7 @@ pub(crate) fn verify_prehash_decoded(
     hash: &Shake256,
     context: &[u8],
 ) -> Result<(), SignatureError> {
-    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
+    let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(&mut hash.clone());
     verify_decoded(
         signature,
         pubkey,
