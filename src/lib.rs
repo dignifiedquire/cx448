@@ -1,3 +1,18 @@
-//! A pure-Rust implementation of Curve448: X448, Ed448 and Decaf448.
-
 #![no_std]
+#![doc = include_str!("../README.md")]
+#![deny(unsafe_code)]
+
+mod field;
+#[cfg(feature = "hazmat")]
+#[doc(hidden)]
+pub mod hazmat;
+
+#[cfg(feature = "ff")]
+pub use ff;
+#[cfg(feature = "group")]
+pub use group;
+#[cfg(feature = "pkcs8")]
+pub use pkcs8;
+pub use shake;
+#[cfg(feature = "signature")]
+pub use signature;
