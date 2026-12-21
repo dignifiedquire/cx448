@@ -217,40 +217,37 @@ probe!(
 
 probe!(
     x448,
-    decaf_x448(&XCoordinate(public_bytes()), &XPrivateKey(secret_bytes()))
+    decaf_x448(
+        &XCoordinate(public_bytes()),
+        &XPrivateKey::from(secret_bytes())
+    )
 );
 probe!(
     x448_base,
-    decaf_x448(&DECAF_X448_BASE_POINT, &XPrivateKey(secret_bytes()))
+    decaf_x448(&DECAF_X448_BASE_POINT, &XPrivateKey::from(secret_bytes()))
 );
 probe!(
     x448_derive_public_key,
-    decaf_x448_derive_public_key(&XPrivateKey(secret_bytes()))
+    decaf_x448_derive_public_key(&XPrivateKey::from(secret_bytes()))
 );
 
 probe!(
     ed448_derive_public_key,
-    decaf_ed448_derive_public_key(&PrivateKey(secret_bytes()))
+    decaf_ed448_derive_public_key(&PrivateKey::from(secret_bytes()))
 );
 probe!(
     ed448_convert_private_key_to_x448,
-    decaf_ed448_convert_private_key_to_x448(&PrivateKey(secret_bytes()))
+    decaf_ed448_convert_private_key_to_x448(&PrivateKey::from(secret_bytes()))
 );
 probe!(
     ed448_keypair_sign,
-    Keypair::decaf_ed448_derive_keypair(&PrivateKey(secret_bytes())).decaf_ed448_keypair_sign(
-        &public_bytes::<32>(),
-        Mode::Ed448,
-        &[]
-    )
+    Keypair::decaf_ed448_derive_keypair(&PrivateKey::from(secret_bytes()))
+        .decaf_ed448_keypair_sign(&public_bytes::<32>(), Mode::Ed448, &[])
 );
 probe!(
     ed448_keypair_sign_prehashed_with_context,
-    Keypair::decaf_ed448_derive_keypair(&PrivateKey(secret_bytes())).decaf_ed448_keypair_sign(
-        &public_bytes::<64>(),
-        Mode::Ed448ph,
-        &public_bytes::<8>()
-    )
+    Keypair::decaf_ed448_derive_keypair(&PrivateKey::from(secret_bytes()))
+        .decaf_ed448_keypair_sign(&public_bytes::<64>(), Mode::Ed448ph, &public_bytes::<8>())
 );
 
 probe!(

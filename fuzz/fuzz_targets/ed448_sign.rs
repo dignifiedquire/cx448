@@ -31,7 +31,7 @@ fuzz_target!(|data: &[u8]| {
         Mode::Ed448
     };
 
-    let privkey = PrivateKey(seed);
+    let privkey = PrivateKey::from(seed);
     let c_keypair = libdecaf::Keypair::decaf_ed448_derive_keypair(&seed);
     let keypair = Keypair::decaf_ed448_derive_keypair(&privkey);
     let c_pubkey = libdecaf::ed448_derive_public_key(&seed);
@@ -43,7 +43,7 @@ fuzz_target!(|data: &[u8]| {
         "decaf_ed448_keypair_extract_public_key"
     );
     assert_eq!(
-        &keypair.decaf_ed448_keypair_extract_private_key().0,
+        keypair.decaf_ed448_keypair_extract_private_key().as_bytes(),
         &c_keypair.decaf_ed448_keypair_extract_private_key(),
         "decaf_ed448_keypair_extract_private_key"
     );
@@ -131,7 +131,7 @@ fuzz_target!(|data: &[u8]| {
     );
 
     assert_eq!(
-        &decaf_ed448_convert_private_key_to_x448(&privkey).0,
+        decaf_ed448_convert_private_key_to_x448(&privkey).as_bytes(),
         &libdecaf::ed448_convert_private_key_to_x448(&seed),
         "decaf_ed448_convert_private_key_to_x448"
     );

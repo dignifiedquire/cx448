@@ -193,13 +193,13 @@ impl StaticSecret {
     /// Returns the bytes of the secret key.
     #[must_use]
     pub fn to_bytes(&self) -> [u8; 56] {
-        self.0.0
+        *self.0.as_bytes()
     }
 
     /// Returns a reference to the bytes of the secret key.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
-        &self.0.0
+        self.0.as_bytes()
     }
 }
 
@@ -211,7 +211,7 @@ impl From<[u8; 56]> for StaticSecret {
 
 impl AsRef<[u8]> for StaticSecret {
     fn as_ref(&self) -> &[u8] {
-        &self.0.0
+        self.0.as_bytes()
     }
 }
 

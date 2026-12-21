@@ -199,8 +199,8 @@ fn point(c: &mut Criterion) {
 }
 
 fn x448(c: &mut Criterion) {
-    let scalar = XPrivateKey(bytes(9));
-    let peer = decaf_x448_derive_public_key(&XPrivateKey(bytes(10)));
+    let scalar = XPrivateKey::from(bytes(9));
+    let peer = decaf_x448_derive_public_key(&XPrivateKey::from(bytes(10)));
     let mut group = c.benchmark_group("x448");
     group.bench_function("shared secret", |bench| {
         bench.iter(|| decaf_x448(black_box(&peer), black_box(&scalar)));
@@ -219,7 +219,7 @@ fn ed448(c: &mut Criterion) {
     let keys = [
         12u8, 13, 14, 15, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27,
     ]
-    .map(|seed| PrivateKey(bytes(seed)));
+    .map(|seed| PrivateKey::from(bytes(seed)));
     let keypairs = keys.each_ref().map(Keypair::decaf_ed448_derive_keypair);
     let signed = keypairs.each_ref().map(|keypair| {
         let signature = keypair

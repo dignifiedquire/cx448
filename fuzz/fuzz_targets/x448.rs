@@ -16,7 +16,7 @@ fuzz_target!(|data: &[u8]| {
     let base = input.field_bytes();
 
     let (c, is_nonzero) = libdecaf::x448(&base, &scalar);
-    let rust: Option<_> = decaf_x448(&XCoordinate(base), &XPrivateKey(scalar)).into();
+    let rust: Option<_> = decaf_x448(&XCoordinate(base), &XPrivateKey::from(scalar)).into();
     assert_eq!(rust.is_some(), is_nonzero, "decaf_x448");
     if let Some(XCoordinate(rust)) = rust {
         assert_eq!(&rust, &c, "decaf_x448");
@@ -27,7 +27,7 @@ fuzz_target!(|data: &[u8]| {
     assert_eq!(checked.is_some(), is_nonzero, "x448");
     assert_eq!(&checked.unwrap_or([0; 56]), &c, "x448");
 
-    let secret = XPrivateKey(scalar);
+    let secret = XPrivateKey::from(scalar);
     assert_eq!(
         &decaf_x448_derive_public_key(&secret).0,
         &libdecaf::x448_derive_public_key(&scalar),

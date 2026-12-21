@@ -116,13 +116,13 @@ impl SigningKey {
     /// Returns the bytes of the private key.
     #[must_use]
     pub fn to_bytes(&self) -> SecretKey {
-        self.keypair.private_key().0
+        *self.keypair.private_key().as_bytes()
     }
 
     /// Returns the bytes of the private key.
     #[must_use]
     pub fn as_bytes(&self) -> &SecretKey {
-        &self.keypair.private_key().0
+        self.keypair.private_key().as_bytes()
     }
 
     /// Returns the public key.

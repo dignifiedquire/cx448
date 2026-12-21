@@ -99,7 +99,21 @@ impl Error for SignatureError {}
 /// An Ed448 private key: the seed that the secret scalar and the nonce prefix come from.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
 #[derive(Clone)]
-pub struct PrivateKey(pub [u8; DECAF_EDDSA_448_PRIVATE_BYTES]);
+pub struct PrivateKey(pub(crate) [u8; DECAF_EDDSA_448_PRIVATE_BYTES]);
+
+impl PrivateKey {
+    /// Returns a reference to the bytes of the private key.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; DECAF_EDDSA_448_PRIVATE_BYTES] {
+        &self.0
+    }
+}
+
+impl From<[u8; DECAF_EDDSA_448_PRIVATE_BYTES]> for PrivateKey {
+    fn from(bytes: [u8; DECAF_EDDSA_448_PRIVATE_BYTES]) -> Self {
+        Self(bytes)
+    }
+}
 
 #[cfg(feature = "zeroize")]
 impl zeroize::Zeroize for PrivateKey {
@@ -118,9 +132,9 @@ impl fmt::Debug for PrivateKey {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Signature {
     /// The encoded point `R`.
-    pub r: EddsaPoint,
+    pub(crate) r: EddsaPoint,
     /// The encoded scalar `S`, whose last byte is zero.
-    pub s: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
+    pub(crate) s: [u8; DECAF_EDDSA_448_PRIVATE_BYTES],
 }
 
 impl Signature {
@@ -374,7 +388,7 @@ pub fn decaf_ed448_sign_prehash(
 
 impl Keypair {
     /// Returns the private key.
-    pub fn private_key(&self) -> &PrivateKey {
+    pub(crate) fn private_key(&self) -> &PrivateKey {
         &self.privkey
     }
 
@@ -389,7 +403,7 @@ impl Keypair {
     }
 
     /// Returns the key pair of `privkey`, and the point its public key decodes to.
-    pub fn derive_with_point(privkey: &PrivateKey) -> (Self, Point) {
+    pub(crate) fn derive_with_point(privkey: &PrivateKey) -> (Self, Point) {
         let (pubkey, point) = derive_public_key_and_point(privkey);
         let keypair = Self {
             privkey: privkey.clone(),

@@ -95,7 +95,21 @@ pub struct XCoordinate(pub [u8; X_PUBLIC_BYTES]);
 /// An X448 private key.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
 #[derive(Clone)]
-pub struct XPrivateKey(pub [u8; X_PRIVATE_BYTES]);
+pub struct XPrivateKey(pub(crate) [u8; X_PRIVATE_BYTES]);
+
+impl XPrivateKey {
+    /// Returns a reference to the bytes of the private key.
+    #[must_use]
+    pub fn as_bytes(&self) -> &[u8; X_PRIVATE_BYTES] {
+        &self.0
+    }
+}
+
+impl From<[u8; X_PRIVATE_BYTES]> for XPrivateKey {
+    fn from(bytes: [u8; X_PRIVATE_BYTES]) -> Self {
+        Self(bytes)
+    }
+}
 
 impl fmt::Debug for XPrivateKey {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -178,7 +192,7 @@ pub struct Point {
 /// A point with `z = 1`, as `((y - x) / 2, (y + x) / 2, d * x * y)`: an entry of a
 /// precomputed table.
 #[derive(Clone, Copy, Debug)]
-pub struct Niels {
+struct Niels {
     pub(crate) a: FieldElement,
     pub(crate) b: FieldElement,
     pub(crate) c: FieldElement,
@@ -226,7 +240,7 @@ pub enum Identity {
 
 impl Niels {
     /// Negates `self` in place if `neg` is set.
-    pub fn cond_neg_niels(&mut self, neg: Choice) {
+    fn cond_neg_niels(&mut self, neg: Choice) {
         FieldElement::cond_swap(&mut self.a, &mut self.b, neg);
         self.c = self.c.cond_neg(neg);
     }
@@ -1304,7 +1318,8 @@ impl Point {
     }
 
     /// Returns the odd multiples 1 to 63 of `base` with `z = 1`.
-    pub fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
+    #[cfg(test)]
+    fn precompute_wnafs(base: &Self) -> [Niels; 1 << DECAF_WNAF_FIXED_TABLE_BITS] {
         let mut tmp = Self::prepare_wnaf_table::<
             DECAF_WNAF_FIXED_TABLE_BITS,
             { 1 << DECAF_WNAF_FIXED_TABLE_BITS },

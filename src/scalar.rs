@@ -35,7 +35,7 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 cpubits::cpubits! {
     16 | 32 => {
         /// A limb.
-        pub type Word = u32;
+        pub(crate) type Word = u32;
 
         /// Twice the width of a limb.
         type DoubleWord = u64;
@@ -45,7 +45,7 @@ cpubits::cpubits! {
     }
     64 => {
         /// A limb.
-        pub type Word = u64;
+        pub(crate) type Word = u64;
 
         /// Twice the width of a limb.
         type DoubleWord = u128;
@@ -100,11 +100,11 @@ pub struct Scalar([Word; SCALAR_LIMBS]);
 ///
 /// Its digits are read as signed, so a multiplication must never read a plain [`Scalar`].
 #[derive(Clone, Copy, Debug)]
-pub struct RecodedScalar(Scalar);
+pub(crate) struct RecodedScalar(Scalar);
 
 impl RecodedScalar {
     /// Returns the limbs, in little-endian order.
-    pub fn limbs(&self) -> &[Word; SCALAR_LIMBS] {
+    pub(crate) fn limbs(&self) -> &[Word; SCALAR_LIMBS] {
         &self.0.0
     }
 }
@@ -205,7 +205,7 @@ impl Scalar {
     }
 
     /// Returns `(self + adjustment) / 2`, whose signed digits a multiplication reads.
-    pub fn recode(&self, adjustment: &Self) -> RecodedScalar {
+    pub(crate) fn recode(&self, adjustment: &Self) -> RecodedScalar {
         RecodedScalar(self.add(adjustment).halve())
     }
 

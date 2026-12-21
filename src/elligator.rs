@@ -31,11 +31,11 @@ const EDWARDS_D: i32 = -39081;
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct Hint {
     /// The sign of the encoding `s` of the point.
-    pub sgn_s: bool,
+    sgn_s: bool,
     /// Which of the two representatives of the point is inverted.
-    pub sgn_altx: bool,
+    sgn_altx: bool,
     /// The sign of the preimage.
-    pub sgn_r0: bool,
+    sgn_r0: bool,
 }
 
 impl Hint {

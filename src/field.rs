@@ -100,7 +100,7 @@ impl FieldElement {
     pub const ONE: Self = Self(arch::ONE);
 
     /// Unreduced additions an operand of a multiplication tolerates.
-    pub const HEADROOM: u32 = arch::HEADROOM;
+    pub(crate) const HEADROOM: u32 = arch::HEADROOM;
 
     /// Returns the element with the given limbs of 56 bits, in little-endian order.
     pub const fn literal(limbs: [u64; 8]) -> Self {
