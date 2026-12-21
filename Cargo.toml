@@ -37,7 +37,7 @@ hazmat = []
 pkcs8 = ["dep:pkcs8"]
 rand_core = ["dep:rand_core"]
 signature = ["dep:signature"]
-zeroize = ["dep:zeroize"]
+zeroize = ["dep:zeroize", "shake/zeroize"]
 
 [dev-dependencies]
 chacha20 = { version = "0.10", features = ["rng"] }

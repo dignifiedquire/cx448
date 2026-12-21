@@ -523,6 +523,14 @@ fn a_context_of_256_bytes_is_rejected() {
 
 #[cfg(feature = "zeroize")]
 #[test]
+fn the_hash_state_that_absorbs_a_private_key_is_cleared_on_drop() {
+    fn is_cleared_on_drop<T: zeroize::ZeroizeOnDrop>() {}
+
+    is_cleared_on_drop::<shake::Shake256>();
+}
+
+#[cfg(feature = "zeroize")]
+#[test]
 fn zeroize_clears_a_key_pair_and_the_arithmetic_types() {
     use zeroize::Zeroize;
 
