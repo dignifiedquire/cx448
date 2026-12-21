@@ -4,10 +4,10 @@ use subtle::ConstantTimeEq;
 
 use super::{AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint};
 use crate::{
-    EdwardsScalar,
     field::FieldElement,
     point::{Point, Precomputed, XPrivateKey, decaf_x448_derive_public_key},
     scalar::Scalar,
+    scalars::EdwardsScalar,
 };
 
 // The points of low order, `ED448_TORSION_SUBGROUP` of noble-curves.

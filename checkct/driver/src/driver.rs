@@ -4,7 +4,9 @@ use checkct_macros::checkct;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use cx448::hazmat::field::avx2::{Avx2, FieldElementX4, LadderScratch};
 use cx448::{
-    CompressedEdwardsY, DecafScalar, EdwardsPoint, EdwardsScalar, EdwardsSubgroupPoint,
+    EdwardsPoint,
+    decaf::DecafScalar,
+    edwards::{CompressedEdwardsY, EdwardsScalar, EdwardsSubgroupPoint},
     ff::Field,
     hazmat::{
         eddsa::{

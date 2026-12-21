@@ -8,7 +8,7 @@ use core::{
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use super::{CompressedEdwardsY, EdwardsPoint};
-use crate::EdwardsScalar;
+use crate::scalars::EdwardsScalar;
 
 /// A point of the subgroup of prime order `l` of Ed448-Goldilocks.
 ///

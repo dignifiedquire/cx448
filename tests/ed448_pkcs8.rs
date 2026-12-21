@@ -3,7 +3,8 @@
 #![cfg(feature = "pkcs8")]
 
 use cx448::{
-    ED448_ALGORITHM_OID, SigningKey, VerifyingKey,
+    SigningKey, VerifyingKey,
+    ed448::ED448_ALGORITHM_OID,
     pkcs8::{DecodePrivateKey, DecodePublicKey},
 };
 use hex_literal::hex;

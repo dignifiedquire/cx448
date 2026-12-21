@@ -2,43 +2,35 @@
 #![doc = include_str!("../README.md")]
 #![deny(unsafe_code)]
 
-mod decaf;
+pub mod decaf;
+pub mod ed448;
 mod eddsa;
-mod edwards;
+pub mod edwards;
 mod elligator;
 mod field;
 #[cfg(feature = "hazmat")]
 #[doc(hidden)]
 pub mod hazmat;
+pub mod montgomery;
 mod point;
 #[cfg(feature = "ff")]
 mod repr;
 mod scalar;
 mod scalars;
-mod sign;
 pub mod x448;
 
-pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
-pub use eddsa::SignatureError;
-pub use edwards::{
-    AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint, subgroup::EdwardsSubgroupPoint,
-};
+pub use decaf::{DecafPoint, DecodeError};
+pub use ed448::{Signature, SignatureError, SigningKey, VerifyingKey};
+pub use edwards::EdwardsPoint;
 #[cfg(feature = "ff")]
 pub use ff;
 #[cfg(feature = "group")]
 pub use group;
+pub use montgomery::MontgomeryPoint;
 #[cfg(feature = "pkcs8")]
 pub use pkcs8;
 #[cfg(feature = "ff")]
 pub use repr::ByteRepr;
-pub use scalars::{
-    DecafScalar, DecafScalarBytes, EdwardsScalar, WideDecafScalarBytes, WideEdwardsScalarBytes,
-};
 pub use shake;
-#[cfg(feature = "pkcs8")]
-pub use sign::pkcs8::{ED448_ALGORITHM_ID, ED448_ALGORITHM_OID};
-pub use sign::{
-    EdwardsScalarBytes, PointBytes, SecretKey, Signature, SignatureBytes, SigningKey, VerifyingKey,
-};
 #[cfg(feature = "signature")]
 pub use signature;

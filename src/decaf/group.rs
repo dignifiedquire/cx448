@@ -5,7 +5,7 @@ use rand_core::TryRng;
 use subtle::{Choice, CtOption};
 
 use super::{CompressedDecaf, DecafPoint};
-use crate::{ByteRepr, DecafScalar};
+use crate::{ByteRepr, scalars::DecafScalar};
 
 impl Group for DecafPoint {
     type Scalar = DecafScalar;

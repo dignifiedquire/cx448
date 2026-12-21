@@ -4,7 +4,7 @@
 #![allow(clippy::unwrap_used, reason = "tests")]
 
 use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
-use cx448::{ByteRepr, DecafScalar, EdwardsScalar, ff::PrimeField};
+use cx448::{ByteRepr, decaf::DecafScalar, edwards::EdwardsScalar, ff::PrimeField};
 use num_bigint::BigUint;
 
 fn order() -> BigUint {

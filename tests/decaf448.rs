@@ -8,7 +8,11 @@ mod uniform;
 #[path = "../src/point/tests/vectors.rs"]
 mod vectors;
 
-use cx448::{CompressedDecaf, DecafPoint, DecafScalar, EdwardsScalar};
+use cx448::{
+    DecafPoint,
+    decaf::{CompressedDecaf, DecafScalar},
+    edwards::EdwardsScalar,
+};
 use num_bigint::BigUint;
 use proptest::prelude::*;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq};

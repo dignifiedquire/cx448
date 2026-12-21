@@ -10,7 +10,7 @@ use rand_core::TryRng;
 use subtle::{Choice, CtOption};
 
 use super::{CompressedEdwardsY, subgroup::EdwardsSubgroupPoint};
-use crate::{ByteRepr, EdwardsScalar};
+use crate::{ByteRepr, scalars::EdwardsScalar};
 
 impl Group for EdwardsSubgroupPoint {
     type Scalar = EdwardsScalar;

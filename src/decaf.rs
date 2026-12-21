@@ -12,10 +12,8 @@ use core::{
 
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
-use crate::{
-    DecafScalar,
-    point::{Identity, Point, Precomputed},
-};
+use crate::point::{Identity, Point, Precomputed};
+pub use crate::scalars::{DecafScalar, DecafScalarBytes, WideDecafScalarBytes};
 
 /// The bytes of an encoded element.
 pub type DecafPointBytes = [u8; 56];

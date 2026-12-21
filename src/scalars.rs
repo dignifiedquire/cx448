@@ -19,6 +19,9 @@ pub type DecafScalarBytes = [u8; 56];
 /// Twice the bytes of a Decaf448 scalar.
 pub type WideDecafScalarBytes = [u8; 112];
 
+/// The bytes of an Ed448 scalar.
+pub type EdwardsScalarBytes = [u8; 57];
+
 /// Twice the bytes of an Ed448 scalar.
 pub type WideEdwardsScalarBytes = [u8; 114];
 
@@ -281,7 +284,7 @@ impl DecafScalar {
 impl EdwardsScalar {
     /// Returns the scalar with the given little-endian bytes, reduced.
     #[must_use]
-    pub fn from_bytes_mod_order(bytes: &crate::EdwardsScalarBytes) -> Self {
+    pub fn from_bytes_mod_order(bytes: &EdwardsScalarBytes) -> Self {
         Self(Scalar::decode_long(bytes))
     }
 
@@ -294,7 +297,7 @@ impl EdwardsScalar {
     /// Returns the scalar with the given little-endian bytes, or none if they are not below
     /// the group order.
     #[must_use]
-    pub fn from_canonical_bytes(bytes: &crate::EdwardsScalarBytes) -> CtOption<Self> {
+    pub fn from_canonical_bytes(bytes: &EdwardsScalarBytes) -> CtOption<Self> {
         let (low, top) = bytes.split_first_chunk::<56>().unwrap_or((&[0; 56], &[]));
         let is_top_zero = top.iter().fold(0, |acc, byte| acc | byte).ct_eq(&0);
         Scalar::decode(low).and_then(|scalar| CtOption::new(Self(scalar), is_top_zero))
@@ -302,7 +305,7 @@ impl EdwardsScalar {
 
     /// Returns the little-endian bytes of the scalar, with a last byte of zero as in RFC 8032.
     #[must_use]
-    pub fn to_bytes_rfc_8032(&self) -> crate::EdwardsScalarBytes {
+    pub fn to_bytes_rfc_8032(&self) -> EdwardsScalarBytes {
         let mut bytes = [0; 57];
         let (low, _) = bytes.split_at_mut(SCALAR_SER_BYTES);
         low.copy_from_slice(&self.encode());

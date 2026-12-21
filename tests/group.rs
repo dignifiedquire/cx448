@@ -10,7 +10,8 @@
 
 use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
 use cx448::{
-    ByteRepr, CompressedEdwardsY, DecafPoint, EdwardsPoint, EdwardsSubgroupPoint,
+    ByteRepr, DecafPoint, EdwardsPoint,
+    edwards::{CompressedEdwardsY, EdwardsSubgroupPoint},
     ff::Field,
     group::{Group, GroupEncoding},
 };

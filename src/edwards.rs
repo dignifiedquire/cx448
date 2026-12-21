@@ -2,7 +2,7 @@
 
 #[cfg(feature = "group")]
 mod group;
-pub(crate) mod subgroup;
+mod subgroup;
 #[cfg(test)]
 mod tests;
 
@@ -13,14 +13,19 @@ use core::{
     ops::{Add, AddAssign, Mul, MulAssign, Neg, Sub, SubAssign},
 };
 
+pub use subgroup::EdwardsSubgroupPoint;
 use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
+pub use crate::scalars::{EdwardsScalar, EdwardsScalarBytes, WideEdwardsScalarBytes};
 use crate::{
-    DecodeError, EdwardsScalar, PointBytes,
+    decaf::DecodeError,
     field::FieldElement,
+    montgomery::MontgomeryPoint,
     scalar::{SCALAR_SER_BYTES, Scalar},
-    x448::X448_BASEPOINT_BYTES,
 };
+
+/// The bytes of an encoded point of Ed448.
+pub type PointBytes = [u8; 57];
 
 /// The coefficient `d` of the curve, RFC 8032, section 5.2.
 const EDWARDS_D: i32 = -39081;
@@ -632,26 +637,5 @@ impl TryFrom<&[u8]> for CompressedEdwardsY {
         PointBytes::try_from(bytes)
             .map(Self)
             .map_err(|_| DecodeError)
-    }
-}
-
-/// The u-coordinate of a point of Curve448, in little-endian order.
-#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub struct MontgomeryPoint(pub [u8; 56]);
-
-impl MontgomeryPoint {
-    /// The base point of RFC 7748, `u = 5`.
-    pub const GENERATOR: Self = Self(X448_BASEPOINT_BYTES);
-
-    /// Returns the bytes.
-    #[must_use]
-    pub fn as_bytes(&self) -> &[u8; 56] {
-        &self.0
-    }
-}
-
-impl ConstantTimeEq for MontgomeryPoint {
-    fn ct_eq(&self, other: &Self) -> Choice {
-        self.0.ct_eq(&other.0)
     }
 }

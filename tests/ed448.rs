@@ -11,7 +11,9 @@ mod vectors;
 use std::fs::File;
 
 use cx448::{
-    EdwardsScalarBytes, SecretKey, Signature, SignatureError, SigningKey, VerifyingKey,
+    Signature, SignatureError, SigningKey, VerifyingKey,
+    ed448::SecretKey,
+    edwards::EdwardsScalarBytes,
     shake::{
         Shake256,
         digest::{ExtendableOutput, Update, XofReader},

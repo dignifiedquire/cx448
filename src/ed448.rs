@@ -1,7 +1,7 @@
 //! Ed448 keys and signatures of RFC 8032.
 
 #[cfg(feature = "pkcs8")]
-pub(crate) mod pkcs8;
+mod pkcs8;
 #[cfg(feature = "signature")]
 mod signature;
 
@@ -10,25 +10,23 @@ use core::{
     hash::{Hash, Hasher},
 };
 
+#[cfg(feature = "pkcs8")]
+pub use pkcs8::{ED448_ALGORITHM_ID, ED448_ALGORITHM_OID};
 use shake::Shake256;
 use subtle::{Choice, ConstantTimeEq};
 
+pub use crate::eddsa::SignatureError;
 use crate::{
     eddsa::{
-        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SignatureError, verify_decoded,
+        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, verify_decoded,
         verify_prehash_decoded,
     },
+    edwards::PointBytes,
     point::{EddsaPoint, Point},
 };
 
 /// The bytes of an Ed448 private key.
 pub type SecretKey = [u8; 57];
-
-/// The bytes of an Ed448 private key.
-pub type EdwardsScalarBytes = SecretKey;
-
-/// The bytes of an encoded point of Ed448.
-pub type PointBytes = [u8; 57];
 
 /// The bytes of an Ed448 signature.
 pub type SignatureBytes = [u8; 114];
