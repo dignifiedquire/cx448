@@ -3,10 +3,14 @@ use fiat_crypto::p448_solinas_64::{
     fiat_p448_from_bytes, fiat_p448_loose_field_element, fiat_p448_opp, fiat_p448_relax,
     fiat_p448_sub, fiat_p448_tight_field_element, fiat_p448_to_bytes,
 };
+use num_bigint::BigUint;
 use proptest::prelude::*;
 use subtle::Choice;
 
-use super::{FieldElement, arch::LOOSE};
+use super::{
+    FieldElement,
+    arch::{LOOSE, MAX_FACTOR},
+};
 
 /// Limbs of 56 bits.
 type Limbs = [u64; 8];
@@ -107,6 +111,20 @@ fn limbs(bits: u32) -> impl Strategy<Value = Limbs> {
     prop::array::uniform8(limb(bits))
 }
 
+fn factor(max: u32) -> impl Strategy<Value = u32> {
+    prop_oneof![
+        4 => 0..=max,
+        1 => Just(max),
+    ]
+}
+
+fn residue(a: &BigUint) -> [u8; 56] {
+    let residue = (a % BigUint::from_bytes_le(&MODULUS)).to_bytes_le();
+    let mut out = [0; 56];
+    out[..residue.len()].copy_from_slice(&residue);
+    out
+}
+
 fn bytes() -> impl Strategy<Value = [u8; 56]> {
     prop_oneof![
         4 => prop::collection::vec(any::<u8>(), 56).prop_map(|v| {
@@ -162,7 +180,7 @@ proptest! {
     }
 
     #[test]
-    fn mulw_unsigned_matches_the_reference(a in limbs(LOOSE), b in 0u32..1 << 28) {
+    fn mulw_unsigned_matches_the_reference(a in limbs(LOOSE), b in factor(MAX_FACTOR)) {
         let mut factor = [0; 56];
         factor[..4].copy_from_slice(&b.to_le_bytes());
         let expected = Reference::from_limbs(&a).mul(Reference::from_bytes(&factor));
@@ -316,18 +334,38 @@ fn lobit_reads_the_canonical_representative() {
 macro_rules! arch_tests {
     ($arch:ident) => {
         mod $arch {
+            use core::array;
+
+            use num_bigint::BigUint;
             use proptest::prelude::*;
 
             use super::{
                 super::$arch::{
-                    LOOSE, Limbs, add_raw, bias, limbs56, literal, mul, mulw_unsigned, sqr,
-                    sub_raw, weak_reduce,
+                    LIMB_BITS, LIMB_BOUND, LOOSE, Limbs, MAX_FACTOR, add_raw, bias, limbs56,
+                    literal, mul, mulw_unsigned, sqr, sub_raw, weak_reduce,
                 },
-                Reference, limbs,
+                Reference, factor, limbs, residue,
             };
 
             fn bytes(a: &Limbs) -> [u8; 56] {
                 Reference::from_limbs(&limbs56(a)).to_bytes()
+            }
+
+            fn limbs_up_to_the_bound() -> impl Strategy<Value = Limbs> {
+                let at_the_bound: Limbs = array::from_fn(|_| LIMB_BOUND - 1);
+                prop_oneof![
+                    4 => prop::array::uniform(prop_oneof![
+                        1 => 0..LIMB_BOUND,
+                        1 => Just(LIMB_BOUND - 1),
+                    ]),
+                    1 => Just(at_the_bound),
+                ]
+            }
+
+            fn integer(a: &Limbs) -> BigUint {
+                a.iter()
+                    .rev()
+                    .fold(BigUint::ZERO, |sum, limb| (sum << LIMB_BITS) + BigUint::from(*limb))
             }
 
             proptest! {
@@ -350,7 +388,22 @@ macro_rules! arch_tests {
                 }
 
                 #[test]
-                fn mulw_unsigned_matches_the_reference(a in limbs(LOOSE), b in 0u32..1 << 28) {
+                fn mul_matches_the_integers_up_to_the_limb_bound(
+                    a in limbs_up_to_the_bound(),
+                    b in limbs_up_to_the_bound(),
+                ) {
+                    let expected = integer(&a) * integer(&b);
+                    prop_assert_eq!(bytes(&mul(&a, &b)), residue(&expected));
+                }
+
+                #[test]
+                fn sqr_matches_the_integers_up_to_the_limb_bound(a in limbs_up_to_the_bound()) {
+                    let expected = integer(&a) * integer(&a);
+                    prop_assert_eq!(bytes(&sqr(&a)), residue(&expected));
+                }
+
+                #[test]
+                fn mulw_unsigned_matches_the_reference(a in limbs(LOOSE), b in factor(MAX_FACTOR)) {
                     let mut factor = [0; 56];
                     factor[..4].copy_from_slice(&b.to_le_bytes());
                     let expected = Reference::from_limbs(&a).mul(Reference::from_bytes(&factor));

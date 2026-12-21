@@ -201,6 +201,14 @@ pub(super) fn sqr(a: &Limbs) -> Limbs {
 #[cfg(test)]
 pub(super) const LOOSE: u32 = 57;
 
+/// [`HEADROOM`] times the bound of a limb after [`weak_reduce`].
+#[cfg(test)]
+pub(super) const LIMB_BOUND: Word = HEADROOM * ((1 << 28) + (1 << 4));
+
+/// The largest factor [`mulw_unsigned`] accepts.
+#[cfg(test)]
+pub(super) const MAX_FACTOR: u32 = (1 << 28) - 1;
+
 /// Returns `a` as limbs of 56 bits.
 #[cfg(test)]
 pub(super) fn limbs56(a: &Limbs) -> [u64; 8] {
