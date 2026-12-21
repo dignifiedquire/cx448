@@ -24,14 +24,13 @@ fn is_low_order(u: &[u8; 56]) -> Choice {
 }
 
 /// Returns the u-coordinate of `scalar_bytes` times the point with u-coordinate
-/// `point_bytes`, or `None` if that point has low order.
+/// `point_bytes`, or `None` if it is all zero, as it is for a point of low order.
 #[must_use]
 pub fn x448(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> Option<[u8; 56]> {
-    let point = PublicKey::from_bytes(&point_bytes)?;
     let mut secret = XPrivateKey(scalar_bytes);
-    let coordinate = shared(&secret, &point);
+    let coordinate: Option<XCoordinate> = decaf_x448(&XCoordinate(point_bytes), &secret).into();
     crate::point::decaf_bzero!(secret);
-    Some(coordinate)
+    coordinate.map(|coordinate| coordinate.0)
 }
 
 /// Returns the u-coordinate of `scalar_bytes` times the point with u-coordinate

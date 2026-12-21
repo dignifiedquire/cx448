@@ -99,6 +99,16 @@ fn the_function_matches_rfc_7748() {
 }
 
 #[test]
+fn four_times_the_group_order_as_scalar_gives_no_secret() {
+    let scalar = hex!(
+        "cc1361ad4a0ae38d543d1637ca09b38540da58bb266d3b11a78f28f3"
+        "fdffffffffffffffffffffffffffffffffffffffffffffffffffffff"
+    );
+    assert_eq!(x448(scalar, X448_BASEPOINT_BYTES), None);
+    assert_eq!(x448_unchecked(scalar, X448_BASEPOINT_BYTES), [0; 56]);
+}
+
+#[test]
 #[ignore = "a million calls take minutes in a release build and hours in a debug build"]
 fn the_function_iterates_a_million_times_as_in_rfc_7748() {
     let mut k = X448_BASEPOINT_BYTES;
