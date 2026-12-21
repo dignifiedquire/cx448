@@ -4,7 +4,7 @@ use checkct_macros::checkct;
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use cx448::hazmat::field::avx2::{Avx2, FieldElementX4, LadderScratch};
 use cx448::{
-    EdwardsPoint,
+    EdwardsPoint, SigningKey,
     decaf::DecafScalar,
     edwards::{CompressedEdwardsY, EdwardsScalar, EdwardsSubgroupPoint},
     ff::Field,
@@ -21,6 +21,7 @@ use cx448::{
         },
         scalar::Scalar,
     },
+    x448::{self, PublicKey, StaticSecret},
 };
 
 use crate::rng::{PrivateRng, PublicRng};
@@ -248,6 +249,50 @@ probe!(
     ed448_keypair_sign_prehashed_with_context,
     Keypair::decaf_ed448_derive_keypair(&PrivateKey::from(secret_bytes()))
         .decaf_ed448_keypair_sign(&public_bytes::<64>(), Mode::Ed448ph, &public_bytes::<8>())
+);
+
+probe!(
+    x448_unchecked,
+    x448::x448_unchecked(secret_bytes(), public_bytes())
+);
+probe!(
+    x448_public_key,
+    PublicKey::from(&StaticSecret::from(secret_bytes()))
+);
+probe!(
+    x448_diffie_hellman,
+    PublicKey::from_bytes_unchecked(&public_bytes::<56>())
+        .map(|public_key| StaticSecret::from(secret_bytes()).diffie_hellman(&public_key))
+);
+probe!(
+    x448_was_contributory,
+    PublicKey::from_bytes_unchecked(&public_bytes::<56>()).map(|public_key| {
+        StaticSecret::from(secret_bytes())
+            .diffie_hellman(&public_key)
+            .was_contributory()
+    })
+);
+
+probe!(
+    ed448_signing_key_from_bytes,
+    SigningKey::from_bytes(&secret_bytes())
+);
+probe!(
+    ed448_signing_key_sign_raw,
+    SigningKey::from_bytes(&secret_bytes()).sign_raw(&public_bytes::<32>())
+);
+probe!(
+    ed448_signing_key_sign_ctx,
+    SigningKey::from_bytes(&secret_bytes()).sign_ctx(&public_bytes::<8>(), &public_bytes::<32>())
+);
+probe!(
+    ed448_signing_key_sign_prehashed_bytes,
+    SigningKey::from_bytes(&secret_bytes())
+        .sign_prehashed_bytes(&public_bytes::<8>(), &public_bytes())
+);
+probe!(
+    ed448_signing_key_eq,
+    SigningKey::from_bytes(&secret_bytes()) == SigningKey::from_bytes(&secret_bytes())
 );
 
 probe!(

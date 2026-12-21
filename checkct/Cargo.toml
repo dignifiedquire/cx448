@@ -17,7 +17,8 @@ doc = false
 
 [dependencies]
 checkct_macros = { path = "checkct_macros" }
-cx448 = { path = "..", default-features = false, features = ["ff", "hazmat"] }
+# The default features without `alloc`, which a bare-metal target cannot link.
+cx448 = { path = "..", default-features = false, features = ["ff", "hazmat", "zeroize"] }
 
 # PrivateRng and PublicRng implement the traits of all these rand_core versions,
 # so that they can be passed to libraries depending on any of them.
