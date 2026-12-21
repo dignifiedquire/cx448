@@ -1395,6 +1395,9 @@ impl Point {
     /// Returns whether `scalar1 * BASE + scalar2 * base2` and `base3` are the same element of
     /// the Decaf448 group. The time depends on all inputs.
     ///
+    /// `base2` and `base3` must lie in the subgroup of order `2l`, as every decoded point does.
+    /// For a point with a part of order four the answer can be wrong.
+    ///
     /// libdecaf has no such function. It follows Antipa and others (2005), section 4, and
     /// `verify_helper_vartime` of crrl (Copyright (c) 2022 Thomas Pornin, MIT License).
     pub fn base_double_scalarmul_eq_non_secret(
