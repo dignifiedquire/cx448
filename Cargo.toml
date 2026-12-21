@@ -29,8 +29,9 @@ zeroize = { version = "1.8", optional = true, default-features = false }
 cpufeatures = "0.3"
 
 [features]
+default = ["alloc", "zeroize"]
 # Adds the encoding traits of `pkcs8`, which return heap-allocated documents.
-alloc = ["pkcs8?/alloc", "signature?/alloc"]
+alloc = ["pkcs8?/alloc", "signature?/alloc", "zeroize?/alloc"]
 ff = ["dep:ff", "dep:rand_core"]
 group = ["dep:group", "ff"]
 # Exposes the internal functions, named as in libdecaf, without any stability guarantee.
