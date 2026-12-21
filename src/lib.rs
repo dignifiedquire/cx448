@@ -19,7 +19,7 @@ mod sign;
 pub mod x448;
 
 pub use decaf::{CompressedDecaf, DecafPoint, DecafPointBytes, DecodeError};
-pub use eddsa::SigningError;
+pub use eddsa::SignatureError;
 pub use edwards::{
     AffinePoint, CompressedEdwardsY, EdwardsPoint, MontgomeryPoint, subgroup::EdwardsSubgroupPoint,
 };

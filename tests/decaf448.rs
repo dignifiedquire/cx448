@@ -170,7 +170,7 @@ proptest! {
         prop_assert_eq!(value(&-a), (order() - &x) % order());
         prop_assert_eq!(value(&a.double()), (&x + &x) % order());
         prop_assert_eq!(value(&a.square()), (&x * &x) % order());
-        prop_assert_eq!(a.halve().double(), a);
+        prop_assert_eq!(a.div_by_2().double(), a);
         let mut c = a;
         c += b;
         c -= &a;

@@ -63,7 +63,7 @@ pub enum Mode {
 
 /// The reasons signing or verification fails.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
-pub enum SigningError {
+pub enum SignatureError {
     /// The context is longer than 255 bytes.
     PrehashedContextLength,
     /// The public key does not belong to the private key.
@@ -80,7 +80,7 @@ pub enum SigningError {
     Verify,
 }
 
-impl fmt::Display for SigningError {
+impl fmt::Display for SignatureError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::PrehashedContextLength => "prehashed context length is invalid",
@@ -94,7 +94,7 @@ impl fmt::Display for SigningError {
     }
 }
 
-impl Error for SigningError {}
+impl Error for SignatureError {}
 
 /// An Ed448 private key: the seed that the secret scalar and the nonce prefix come from.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
@@ -193,9 +193,9 @@ fn hash_final<const N: usize>(hash: Shake256) -> [u8; N] {
     out
 }
 
-fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, SigningError> {
+fn hash_init_with_dom(mode: Mode, context: &[u8]) -> Result<Shake256, SignatureError> {
     let context_len =
-        u8::try_from(context.len()).map_err(|_| SigningError::PrehashedContextLength)?;
+        u8::try_from(context.len()).map_err(|_| SignatureError::PrehashedContextLength)?;
     let mut hash = Shake256::default();
 
     let phflag = match mode {
@@ -270,7 +270,7 @@ fn decaf_ed448_sign_internal(
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<Signature, SigningError> {
+) -> Result<Signature, SignatureError> {
     // The context is checked first, so that no secret is live when it is refused.
     let dom = hash_init_with_dom(mode, context)?;
 
@@ -336,10 +336,10 @@ pub fn decaf_ed448_sign(
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<Signature, SigningError> {
+) -> Result<Signature, SignatureError> {
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
     if !bool::from(rederived_pubkey.0.ct_eq(&pubkey.0)) {
-        return Err(SigningError::MismatchedPublicKey);
+        return Err(SignatureError::MismatchedPublicKey);
     }
     decaf_ed448_sign_internal(privkey, &rederived_pubkey, message, mode, context)
 }
@@ -354,10 +354,10 @@ pub fn decaf_ed448_sign_prehash(
     pubkey: &EddsaPoint,
     hash: &Shake256,
     context: &[u8],
-) -> Result<Signature, SigningError> {
+) -> Result<Signature, SignatureError> {
     let rederived_pubkey = decaf_ed448_derive_public_key(privkey);
     if !bool::from(rederived_pubkey.0.ct_eq(&pubkey.0)) {
-        return Err(SigningError::MismatchedPublicKey);
+        return Err(SignatureError::MismatchedPublicKey);
     }
 
     let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
@@ -418,7 +418,7 @@ impl Keypair {
         message: &[u8],
         mode: Mode,
         context: &[u8],
-    ) -> Result<Signature, SigningError> {
+    ) -> Result<Signature, SignatureError> {
         decaf_ed448_sign_internal(&self.privkey, &self.pubkey, message, mode, context)
     }
 
@@ -431,7 +431,7 @@ impl Keypair {
         &self,
         hash: &Shake256,
         context: &[u8],
-    ) -> Result<Signature, SigningError> {
+    ) -> Result<Signature, SignatureError> {
         let mut hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
         let signature = decaf_ed448_sign_internal(
             &self.privkey,
@@ -456,10 +456,10 @@ pub fn decaf_ed448_verify(
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<(), SigningError> {
+) -> Result<(), SignatureError> {
     let pk_point = Point::point_decode_like_eddsa_and_mul_by_ratio(pubkey);
     let Some(pk_point) = Option::<Point>::from(pk_point) else {
-        return Err(SigningError::InvalidPublicKeyBytes);
+        return Err(SignatureError::InvalidPublicKeyBytes);
     };
     verify_decoded(signature, pubkey, &pk_point, message, mode, context)
 }
@@ -478,10 +478,10 @@ pub(crate) fn verify_decoded(
     message: &[u8],
     mode: Mode,
     context: &[u8],
-) -> Result<(), SigningError> {
+) -> Result<(), SignatureError> {
     let r_point = Point::point_decode_like_eddsa_and_mul_by_ratio(&signature.r);
     let Some(r_point) = Option::<Point>::from(r_point) else {
-        return Err(SigningError::InvalidSignatureRComponent);
+        return Err(SignatureError::InvalidSignatureRComponent);
     };
 
     // Compute the challenge
@@ -497,11 +497,11 @@ pub(crate) fn verify_decoded(
     let mut response_bytes = [0; SCALAR_SER_BYTES];
     response_bytes.copy_from_slice(response);
     let Some(mut response_scalar) = Option::<Scalar>::from(Scalar::decode(&response_bytes)) else {
-        return Err(SigningError::InvalidSignatureSComponent);
+        return Err(SignatureError::InvalidSignatureSComponent);
     };
 
     if rest.iter().any(|byte| *byte != 0x00) {
-        return Err(SigningError::InvalidSignatureSComponent);
+        return Err(SignatureError::InvalidSignatureSComponent);
     }
 
     let mut c = 1;
@@ -520,7 +520,7 @@ pub(crate) fn verify_decoded(
     if is_valid {
         Ok(())
     } else {
-        Err(SigningError::Verify)
+        Err(SignatureError::Verify)
     }
 }
 
@@ -534,7 +534,7 @@ pub fn decaf_ed448_verify_prehash(
     pubkey: &EddsaPoint,
     hash: &Shake256,
     context: &[u8],
-) -> Result<(), SigningError> {
+) -> Result<(), SignatureError> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
     decaf_ed448_verify(signature, pubkey, &hash_output, Mode::Ed448ph, context)
 }
@@ -551,7 +551,7 @@ pub(crate) fn verify_prehash_decoded(
     pk_point: &Point,
     hash: &Shake256,
     context: &[u8],
-) -> Result<(), SigningError> {
+) -> Result<(), SignatureError> {
     let hash_output: [u8; EDDSA_PREHASH_BYTES] = hash_final(hash.clone());
     verify_decoded(
         signature,

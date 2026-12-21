@@ -179,7 +179,7 @@ fn generated_keys_agree() {
 
     let mut rng = ChaCha8Rng::from_seed([7; 32]);
     let ephemeral = EphemeralSecret::generate_from_rng(&mut rng);
-    let recipient = StaticSecret::random_from_rng(&mut rng);
+    let recipient = StaticSecret::generate_from_rng(&mut rng);
     let ephemeral_public = PublicKey::from(&ephemeral);
     let recipient_public = PublicKey::from(&recipient);
     assert_ne!(ephemeral_public, recipient_public);

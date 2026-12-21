@@ -190,16 +190,16 @@ impl Case {
         self.same("VerifyingKey::from_bytes", key.is_ok(), is_key_valid);
         if let Ok(key) = key {
             let signature = Signature::from_bytes(&self.signature);
-            let rust = key.verify_prehashed(&signature, &self.context, &hash);
+            let rust = key.verify_prehashed(&self.context, &hash, &signature);
             self.same(
                 "VerifyingKey::verify_prehashed",
                 rust.is_ok(),
                 is_valid_prehash,
             );
             let rust = match (self.is_prehashed, <&[u8; 64]>::try_from(&self.message[..])) {
-                (false, _) => key.verify_ctx(&signature, &self.context, &self.message),
+                (false, _) => key.verify_ctx(&self.context, &self.message, &signature),
                 (true, Ok(prehashed)) => {
-                    key.verify_prehashed_bytes(&signature, &self.context, prehashed)
+                    key.verify_prehashed_bytes(&self.context, prehashed, &signature)
                 }
                 (true, Err(_)) => return is_valid,
             };

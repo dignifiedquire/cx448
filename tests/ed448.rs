@@ -11,7 +11,7 @@ mod vectors;
 use std::fs::File;
 
 use cx448::{
-    EdwardsScalarBytes, SecretKey, Signature, SigningError, SigningKey, VerifyingKey,
+    EdwardsScalarBytes, SecretKey, Signature, SignatureError, SigningKey, VerifyingKey,
     shake::{
         Shake256,
         digest::{ExtendableOutput, Update, XofReader},
@@ -76,16 +76,16 @@ fn keys_and_signatures_match_rfc_8032() {
                 Ok(expected)
             );
             assert_eq!(
-                verifying_key.verify_prehashed(&expected, v.context, &hash),
+                verifying_key.verify_prehashed(v.context, &hash, &expected),
                 Ok(())
             );
             assert_eq!(
-                verifying_key.verify_prehashed_bytes(&expected, v.context, &digest),
+                verifying_key.verify_prehashed_bytes(v.context, &digest, &expected),
                 Ok(())
             );
             assert_eq!(
-                verifying_key.verify_ctx(&expected, v.context, v.message),
-                Err(SigningError::Verify)
+                verifying_key.verify_ctx(v.context, v.message, &expected),
+                Err(SignatureError::Verify)
             );
         } else {
             assert_eq!(
@@ -95,16 +95,16 @@ fn keys_and_signatures_match_rfc_8032() {
                 v.name
             );
             assert_eq!(
-                verifying_key.verify_ctx(&expected, v.context, v.message),
+                verifying_key.verify_ctx(v.context, v.message, &expected),
                 Ok(())
             );
             if v.context.is_empty() {
                 assert_eq!(signing_key.sign_raw(v.message), expected);
-                assert_eq!(verifying_key.verify_raw(&expected, v.message), Ok(()));
+                assert_eq!(verifying_key.verify_raw(v.message, &expected), Ok(()));
             } else {
                 assert_eq!(
-                    verifying_key.verify_raw(&expected, v.message),
-                    Err(SigningError::Verify)
+                    verifying_key.verify_raw(v.message, &expected),
+                    Err(SignatureError::Verify)
                 );
             }
         }
@@ -126,7 +126,7 @@ fn verification_agrees_with_wycheproof() {
         for test in &group.tests {
             count += 1;
             let is_valid = Signature::try_from(test.sig.as_slice())
-                .and_then(|signature| verifying_key.verify_raw(&signature, &test.msg))
+                .and_then(|signature| verifying_key.verify_raw(&test.msg, &signature))
                 .is_ok();
             assert_eq!(is_valid, test.result == "valid", "tcId {}", test.id);
         }
@@ -140,11 +140,11 @@ fn a_context_of_256_bytes_is_an_error() {
     assert!(signing_key.sign_ctx(&[0; 255], b"message").is_ok());
     assert_eq!(
         signing_key.sign_ctx(&[0; 256], b"message"),
-        Err(SigningError::PrehashedContextLength)
+        Err(SignatureError::PrehashedContextLength)
     );
     assert_eq!(
         signing_key.sign_prehashed(&[0; 256], &prehash(b"message")),
-        Err(SigningError::PrehashedContextLength)
+        Err(SignatureError::PrehashedContextLength)
     );
 }
 
@@ -161,7 +161,7 @@ fn byte_conversions_check_lengths_and_points() {
 
     assert_eq!(
         Signature::try_from(&v.signature[..113]),
-        Err(SigningError::InvalidSignatureLength)
+        Err(SignatureError::InvalidSignatureLength)
     );
     let signature = Signature::from(v.signature);
     assert_eq!(signature.to_bytes(), v.signature);
@@ -173,7 +173,7 @@ fn byte_conversions_check_lengths_and_points() {
     off_curve[56] |= 0x01;
     assert_eq!(
         VerifyingKey::from_bytes(&off_curve),
-        Err(SigningError::InvalidPublicKeyBytes)
+        Err(SignatureError::InvalidPublicKeyBytes)
     );
     let verifying_key = VerifyingKey::from_bytes(&v.public_key).unwrap();
     assert_eq!(verifying_key.as_bytes(), &v.public_key);
@@ -189,7 +189,7 @@ fn the_identity_and_the_point_of_order_two_are_not_verifying_keys() {
     for bytes in [identity, order_two] {
         assert_eq!(
             VerifyingKey::from_bytes(&bytes),
-            Err(SigningError::InvalidPublicKeyBytes)
+            Err(SignatureError::InvalidPublicKeyBytes)
         );
     }
 }
@@ -215,11 +215,11 @@ fn a_generated_key_signs_and_verifies() {
     assert_eq!(
         signing_key
             .verifying_key()
-            .verify_raw(&signature, b"message"),
+            .verify_raw(b"message", &signature),
         Ok(())
     );
     assert_eq!(
-        other.verifying_key().verify_raw(&signature, b"message"),
-        Err(SigningError::Verify)
+        other.verifying_key().verify_raw(b"message", &signature),
+        Err(SignatureError::Verify)
     );
 }

@@ -55,8 +55,8 @@ let signing_key = SigningKey::from(&[3; 57]);
 let verifying_key = signing_key.verifying_key();
 
 let signature = signing_key.sign_raw(b"a message");
-assert!(verifying_key.verify_raw(&signature, b"a message").is_ok());
-assert!(verifying_key.verify_raw(&signature, b"another message").is_err());
+assert!(verifying_key.verify_raw(b"a message", &signature).is_ok());
+assert!(verifying_key.verify_raw(b"another message", &signature).is_err());
 ```
 
 ## Feature Flags

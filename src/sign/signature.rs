@@ -34,7 +34,7 @@ impl Verifier<Signature> for SigningKey {
 impl Verifier<Signature> for VerifyingKey {
     /// Verifies `signature` on `msg` with an empty context, the "Ed448" mode.
     fn verify(&self, msg: &[u8], signature: &Signature) -> Result<(), Error> {
-        self.verify_raw(signature, msg).map_err(|_| Error::new())
+        self.verify_raw(msg, signature).map_err(|_| Error::new())
     }
 }
 
@@ -53,7 +53,7 @@ impl PrehashVerifier<Signature> for VerifyingKey {
     /// with an empty context, the "Ed448ph" mode.
     fn verify_prehash(&self, prehash: &[u8], signature: &Signature) -> Result<(), Error> {
         let prehash = <&[u8; EDDSA_PREHASH_BYTES]>::try_from(prehash).map_err(|_| Error::new())?;
-        self.verify_prehashed_bytes(signature, &[], prehash)
+        self.verify_prehashed_bytes(&[], prehash, signature)
             .map_err(|_| Error::new())
     }
 }

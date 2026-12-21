@@ -2,7 +2,7 @@
 #![no_main]
 
 use cx448::{
-    SigningError, SigningKey,
+    SignatureError, SigningKey,
     hazmat::{
         eddsa::{
             Keypair, Mode, PrivateKey, decaf_ed448_convert_private_key_to_x448,
@@ -58,7 +58,7 @@ fuzz_target!(|data: &[u8]| {
         "derive_public_key_and_point point"
     );
 
-    let bytes = |signature: Result<cx448::hazmat::eddsa::Signature, SigningError>| {
+    let bytes = |signature: Result<cx448::hazmat::eddsa::Signature, SignatureError>| {
         signature
             .expect("a context of at most 255 bytes and the matching key sign")
             .to_bytes()
@@ -147,10 +147,10 @@ fuzz_target!(|data: &[u8]| {
     other[usize::from(flags >> 1) % 57] ^= 1 << (context_len % 8);
     assert_eq!(
         decaf_ed448_sign(&privkey, &EddsaPoint(other), message, mode, context),
-        Err(SigningError::MismatchedPublicKey)
+        Err(SignatureError::MismatchedPublicKey)
     );
     assert_eq!(
         decaf_ed448_sign(&privkey, &pubkey, message, mode, &[flags; 256]),
-        Err(SigningError::PrehashedContextLength)
+        Err(SignatureError::PrehashedContextLength)
     );
 });

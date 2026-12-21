@@ -49,7 +49,7 @@ macro_rules! scalar_type {
 
             /// Returns `self / 2`.
             #[must_use]
-            pub fn halve(&self) -> Self {
+            pub fn div_by_2(&self) -> Self {
                 Self(self.0.halve())
             }
 

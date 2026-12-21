@@ -50,7 +50,7 @@ fn shared(secret: &XPrivateKey, public_key: &PublicKey) -> [u8; 56] {
 }
 
 /// The u-coordinate of a point on Curve448.
-#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct PublicKey(XCoordinate);
 
 impl PublicKey {
@@ -75,7 +75,19 @@ impl PublicKey {
 
     /// Returns the bytes of the public key.
     #[must_use]
+    pub fn to_bytes(&self) -> [u8; 56] {
+        self.0.0
+    }
+
+    /// Returns a reference to the bytes of the public key.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
+        &self.0.0
+    }
+}
+
+impl AsRef<[u8]> for PublicKey {
+    fn as_ref(&self) -> &[u8] {
         &self.0.0
     }
 }
@@ -99,6 +111,12 @@ pub struct SharedSecret([u8; 56]);
 impl SharedSecret {
     /// Returns the bytes of the shared secret.
     #[must_use]
+    pub fn to_bytes(&self) -> [u8; 56] {
+        self.0
+    }
+
+    /// Returns a reference to the bytes of the shared secret.
+    #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
         &self.0
     }
@@ -107,6 +125,12 @@ impl SharedSecret {
     #[must_use]
     pub fn was_contributory(&self) -> bool {
         !bool::from(self.0.ct_eq(&[0; 56]))
+    }
+}
+
+impl AsRef<[u8]> for SharedSecret {
+    fn as_ref(&self) -> &[u8] {
+        &self.0
     }
 }
 
@@ -131,9 +155,9 @@ impl EphemeralSecret {
         secret
     }
 
-    /// Returns the secret shared with the holder of `public_key`.
+    /// Returns the secret shared with the holder of `public_key`, and consumes the key.
     #[must_use]
-    pub fn diffie_hellman(&self, public_key: &PublicKey) -> SharedSecret {
+    pub fn diffie_hellman(self, public_key: &PublicKey) -> SharedSecret {
         SharedSecret(shared(&self.0, public_key))
     }
 }
@@ -152,7 +176,7 @@ pub struct StaticSecret(XPrivateKey);
 impl StaticSecret {
     /// Returns a secret key drawn from `rng`.
     #[cfg(feature = "rand_core")]
-    pub fn random_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
+    pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 56];
         rng.fill_bytes(&mut bytes);
         let secret = Self(XPrivateKey(bytes));
@@ -167,6 +191,12 @@ impl StaticSecret {
     }
 
     /// Returns the bytes of the secret key.
+    #[must_use]
+    pub fn to_bytes(&self) -> [u8; 56] {
+        self.0.0
+    }
+
+    /// Returns a reference to the bytes of the secret key.
     #[must_use]
     pub fn as_bytes(&self) -> &[u8; 56] {
         &self.0.0

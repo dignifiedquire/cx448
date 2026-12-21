@@ -15,7 +15,7 @@ use subtle::{Choice, ConstantTimeEq};
 
 use crate::{
     eddsa::{
-        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SigningError, verify_decoded,
+        self, EDDSA_PREHASH_BYTES, Keypair, Mode, PrivateKey, SignatureError, verify_decoded,
         verify_prehash_decoded,
     },
     point::{EddsaPoint, Point},
@@ -67,12 +67,12 @@ impl Signature {
 }
 
 impl TryFrom<&[u8]> for Signature {
-    type Error = SigningError;
+    type Error = SignatureError;
 
-    fn try_from(bytes: &[u8]) -> Result<Self, SigningError> {
+    fn try_from(bytes: &[u8]) -> Result<Self, SignatureError> {
         SignatureBytes::try_from(bytes)
             .map(|bytes| Self::from_bytes(&bytes))
-            .map_err(|_| SigningError::InvalidSignatureLength)
+            .map_err(|_| SignatureError::InvalidSignatureLength)
     }
 }
 
@@ -99,6 +99,12 @@ pub struct SigningKey {
 }
 
 impl SigningKey {
+    /// Returns the signing key with the given secret key.
+    #[must_use]
+    pub fn from_bytes(secret_key: &SecretKey) -> Self {
+        Self::from(secret_key)
+    }
+
     /// Returns a signing key drawn from `rng`.
     #[cfg(feature = "rand_core")]
     pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
@@ -140,7 +146,7 @@ impl SigningKey {
     /// # Errors
     ///
     /// If `context` is longer than 255 bytes.
-    pub fn sign_ctx(&self, context: &[u8], message: &[u8]) -> Result<Signature, SigningError> {
+    pub fn sign_ctx(&self, context: &[u8], message: &[u8]) -> Result<Signature, SignatureError> {
         self.keypair
             .decaf_ed448_keypair_sign(message, Mode::Ed448, context)
             .map(Signature)
@@ -156,7 +162,7 @@ impl SigningKey {
         &self,
         context: &[u8],
         prehash: &Shake256,
-    ) -> Result<Signature, SigningError> {
+    ) -> Result<Signature, SignatureError> {
         self.keypair
             .decaf_ed448_keypair_sign_prehash(prehash, context)
             .map(Signature)
@@ -172,7 +178,7 @@ impl SigningKey {
         &self,
         context: &[u8],
         prehashed_message: &[u8; EDDSA_PREHASH_BYTES],
-    ) -> Result<Signature, SigningError> {
+    ) -> Result<Signature, SignatureError> {
         self.keypair
             .decaf_ed448_keypair_sign(prehashed_message, Mode::Ed448ph, context)
             .map(Signature)
@@ -202,12 +208,12 @@ impl From<&SecretKey> for SigningKey {
 }
 
 impl TryFrom<&[u8]> for SigningKey {
-    type Error = SigningError;
+    type Error = SignatureError;
 
-    fn try_from(bytes: &[u8]) -> Result<Self, SigningError> {
+    fn try_from(bytes: &[u8]) -> Result<Self, SignatureError> {
         SecretKey::try_from(bytes)
             .map(Self::from)
-            .map_err(|_| SigningError::InvalidPublicKeyBytes)
+            .map_err(|_| SignatureError::InvalidPublicKeyBytes)
     }
 }
 
@@ -265,12 +271,12 @@ impl VerifyingKey {
     ///
     /// If the bytes do not encode a point of the curve, or encode the identity or the point of
     /// order two. RFC 8032 decodes those two points, and libdecaf rejects them.
-    pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SigningError> {
+    pub fn from_bytes(bytes: &PointBytes) -> Result<Self, SignatureError> {
         let compressed = EddsaPoint(*bytes);
         let point = Point::point_decode_like_eddsa_and_mul_by_ratio(&compressed);
         Option::<Point>::from(point)
             .map(|point| Self { compressed, point })
-            .ok_or(SigningError::InvalidPublicKeyBytes)
+            .ok_or(SignatureError::InvalidPublicKeyBytes)
     }
 
     /// Returns the bytes of the public key.
@@ -292,8 +298,8 @@ impl VerifyingKey {
     /// # Errors
     ///
     /// If the signature does not verify.
-    pub fn verify_raw(&self, signature: &Signature, message: &[u8]) -> Result<(), SigningError> {
-        self.verify_ctx(signature, &[], message)
+    pub fn verify_raw(&self, message: &[u8], signature: &Signature) -> Result<(), SignatureError> {
+        self.verify_ctx(&[], message, signature)
     }
 
     /// Verifies `signature` on `message` with `context`, the "Ed448" mode.
@@ -305,10 +311,10 @@ impl VerifyingKey {
     /// If the signature does not verify.
     pub fn verify_ctx(
         &self,
-        signature: &Signature,
         context: &[u8],
         message: &[u8],
-    ) -> Result<(), SigningError> {
+        signature: &Signature,
+    ) -> Result<(), SignatureError> {
         verify_decoded(
             &signature.0,
             &self.compressed,
@@ -329,10 +335,10 @@ impl VerifyingKey {
     /// If the signature does not verify.
     pub fn verify_prehashed(
         &self,
-        signature: &Signature,
         context: &[u8],
         prehash: &Shake256,
-    ) -> Result<(), SigningError> {
+        signature: &Signature,
+    ) -> Result<(), SignatureError> {
         verify_prehash_decoded(
             &signature.0,
             &self.compressed,
@@ -352,10 +358,10 @@ impl VerifyingKey {
     /// If the signature does not verify.
     pub fn verify_prehashed_bytes(
         &self,
-        signature: &Signature,
         context: &[u8],
         prehashed_message: &[u8; EDDSA_PREHASH_BYTES],
-    ) -> Result<(), SigningError> {
+        signature: &Signature,
+    ) -> Result<(), SignatureError> {
         verify_decoded(
             &signature.0,
             &self.compressed,
@@ -388,10 +394,11 @@ impl Hash for VerifyingKey {
 }
 
 impl TryFrom<&[u8]> for VerifyingKey {
-    type Error = SigningError;
+    type Error = SignatureError;
 
-    fn try_from(bytes: &[u8]) -> Result<Self, SigningError> {
-        let bytes = PointBytes::try_from(bytes).map_err(|_| SigningError::InvalidPublicKeyBytes)?;
+    fn try_from(bytes: &[u8]) -> Result<Self, SignatureError> {
+        let bytes =
+            PointBytes::try_from(bytes).map_err(|_| SignatureError::InvalidPublicKeyBytes)?;
         Self::from_bytes(&bytes)
     }
 }
