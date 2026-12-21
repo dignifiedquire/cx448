@@ -1,0 +1,6 @@
+pre-release-commit-message = "chore: Release {{crate_name}} version {{version}}"
+# cargo-release runs the hook in a dry run as well, and sets DRY_RUN there.
+pre-release-hook = ["sh", "-c", "[ \"$DRY_RUN\" = true ] || git cliff --prepend CHANGELOG.md --tag v{{version}} --unreleased"]
+pre-release-replacements = [
+    { file = "README.md", search = 'cx448 = "[^"]*"', replace = 'cx448 = "{{version}}"', exactly = 1 },
+]
