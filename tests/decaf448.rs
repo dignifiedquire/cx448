@@ -38,6 +38,18 @@ fn point() -> impl Strategy<Value = DecafPoint> {
 }
 
 #[test]
+fn the_debug_output_of_a_scalar_does_not_depend_on_its_value() {
+    assert_eq!(
+        format!("{:?}", DecafScalar::ONE),
+        format!("{:?}", DecafScalar::ZERO)
+    );
+    assert_eq!(
+        format!("{:?}", EdwardsScalar::ONE),
+        format!("{:?}", EdwardsScalar::ZERO)
+    );
+}
+
+#[test]
 fn multiples_of_the_generator_match_rfc_9496() {
     let mut sum = DecafPoint::IDENTITY;
     for (k, expected) in (0u64..).zip(vectors::MULTIPLES) {
