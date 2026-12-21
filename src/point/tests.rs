@@ -255,6 +255,58 @@ fn double_and_add(p: &Point, scalar: &[u8; 56]) -> Point {
     multiple
 }
 
+fn setup_point_outside_the_subgroup() -> Point {
+    let x = FieldElement::deserialize(&hex!(
+        "bcc5cd604132faa935fdb2cc83405d84486141de9732d40f3f5b9677"
+        "a86440838442e92705597384f1dfbf4f2defd60e7ff6cc4f95e31ea1"
+    ))
+    .unwrap();
+    let mut y = [0; 56];
+    y[0] = 5;
+    let y = FieldElement::deserialize(&y).unwrap();
+    Point {
+        x,
+        y,
+        z: FieldElement::ONE,
+        t: x.mul(&y),
+    }
+}
+
+fn is_in_the_subgroup_of_order_two_l(p: &Point) -> bool {
+    let mut order = Scalar::ZERO.sub(&Scalar::ONE).encode();
+    order[0] += 1;
+    let multiple = double_and_add(p, &order);
+    bool::from(multiple.point_valid() & multiple.point_eq(&Point::IDENTITY))
+}
+
+#[test]
+fn the_decoders_return_only_points_of_the_subgroup_of_order_two_l() {
+    let outside = setup_point_outside_the_subgroup();
+    assert!(bool::from(outside.point_valid()));
+    assert!(!is_in_the_subgroup_of_order_two_l(&outside));
+
+    let (mut edwards, mut decaf) = (0, 0);
+    for low_byte in 2..=200 {
+        for sign in [0, 0x80] {
+            let mut encoded = [0; 57];
+            encoded[0] = low_byte;
+            encoded[56] = sign;
+            let decoded = Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(encoded));
+            if let Some(p) = Option::<Point>::from(decoded) {
+                assert!(is_in_the_subgroup_of_order_two_l(&p), "{low_byte} {sign}");
+                edwards += 1;
+            }
+        }
+        let mut encoded = [0; 56];
+        encoded[0] = low_byte;
+        if let Some(p) = Option::<Point>::from(Point::point_decode(&encoded, Identity::Allow)) {
+            assert!(is_in_the_subgroup_of_order_two_l(&p), "{low_byte}");
+            decaf += 1;
+        }
+    }
+    assert!(edwards > 100 && decaf > 30, "{edwards} {decaf}");
+}
+
 fn setup_bases() -> [Point; 2] {
     let seven = Point::point_decode(&vectors::MULTIPLES[7], Identity::Reject).unwrap();
     [Point::BASE, seven]
