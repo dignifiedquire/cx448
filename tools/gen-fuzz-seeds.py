@@ -83,6 +83,9 @@ def ed448_verify():
             seeds[f"signed_key-{key}_r-{r}"] = signed + bytes([key, r, 0, 3, 3]) + b"ctxabc"
     for kind in range(8):
         seeds[f"signed_change-{kind}"] = signed + bytes([0, 0, 1, 3, 3]) + b"ctxabc" + bytes([kind, 9, 2, 1])
+    # The top bit of the last byte of the key, of R and of S.
+    for last in range(3):
+        seeds[f"signed_last-byte-{last}"] = signed + bytes([0, 0, 0, 3, 3]) + b"ctxabc" + bytes([5, last, 0, 7])
     return seeds
 
 
