@@ -27,9 +27,11 @@ cargo fmt --all --check -- --config unstable_features=true --config "$RUSTFMT_CO
 rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
 '''
 
+# The `env` of a task stays set for the tasks after it, so the tasks for limbs of 28 bits run
+# last here, in `test` and in `check`.
 [tasks.clippy]
 clear = true
-dependencies = ["clippy-all-features", "clippy-each-feature", "clippy-limbs32", "clippy-pinned"]
+dependencies = ["clippy-all-features", "clippy-each-feature", "clippy-pinned", "clippy-limbs32"]
 
 [tasks.clippy-all-features]
 clear = true
@@ -199,8 +201,10 @@ exec --fail-on-error cargo +${msrv} check --locked --all-targets --all-features
 clear = true
 dependencies = [
   "format-check",
-  "clippy",
-  "test",
+  "clippy-all-features",
+  "clippy-each-feature",
+  "clippy-pinned",
+  "test-all-features",
   "test-doc",
   "hack",
   "doc",
@@ -210,6 +214,8 @@ dependencies = [
   "typos",
   "zizmor",
   "msrv",
+  "clippy-limbs32",
+  "test-limbs32",
 ]
 
 [tasks.default]
