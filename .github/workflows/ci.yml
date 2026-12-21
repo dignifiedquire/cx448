@@ -11,6 +11,8 @@ env:
   # The toolchain of `rust-version` and the clippy that `cargo make clippy-pinned` uses.
   MSRV: "1.89"
   CLIPPY_PINNED: "1.89"
+  # The nightly toolchain that `cargo make fuzz` uses.
+  FUZZ_TOOLCHAIN: "nightly-2026-11-24"
 
 # Cancels CI jobs when new commits are pushed to a PR branch
 concurrency:
@@ -281,6 +283,27 @@ jobs:
         with:
           tool: cargo-make,cargo-hack
       - run: cargo make no-std
+
+  # A short run of every fuzz target, which compares cx448 with libdecaf. A recursive checkout
+  # skips the submodule of libdecaf, so the job fetches it. With clang, libFuzzer sees the
+  # coverage of libdecaf as well.
+  fuzz:
+    runs-on: ubuntu-latest
+    env:
+      CC: clang
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - run: git submodule update --init --checkout thirdparty/libdecaf
+      - uses: dtolnay/rust-toolchain@683b588c487a69d01f6c6ddf40f036ff682cc2c8 # v1
+        with:
+          toolchain: stable
+      - run: rustup toolchain install "$FUZZ_TOOLCHAIN" --profile minimal --component clippy
+      - uses: taiki-e/install-action@75a7c0f87bd666af3cdb75c5b9e9d03ab6044e6f # v2.90.6
+        with:
+          tool: cargo-make,cargo-fuzz
+      - run: cargo make fuzz
 
   # The analysis of `cargo make checkct`, with the same arguments, then `cargo make
   # checkct-avx2`. The action brings ctverify, cargo-checkct and BINSEC.
