@@ -3,9 +3,9 @@
 //! The algorithm is the one of Pornin, "Optimized binary GCD for modular inversion" (2020), in
 //! the form that Mahboubi, Melquiond, Strub and Vallejos Parada proved correct ("Functional
 //! correctness of an optimized modular inversion algorithm", ITP 2026, Listing 2), with
-//! `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`, Copyright (c) 2022
-//! Thomas Pornin, MIT License). crrl runs 27 outer iterations and 57 more steps on the low
-//! words. This module runs the 29 outer iterations of the proof.
+//! `k = 32`. The steps on words follow crrl (`src/backend/w64/gf448.rs`). crrl runs 27 outer
+//! iterations and 57 more steps on the low words. This module runs the 29 outer iterations of
+//! the proof.
 
 #[cfg(test)]
 mod tests;

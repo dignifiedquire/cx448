@@ -1,10 +1,9 @@
 //! Arithmetic modulo `p = 2^448 - 2^224 - 1` on eight limbs of 56 bits, with additions that do
 //! not carry.
 //!
-//! The functions follow libdecaf (`src/p448/arch_x86_64/f_impl.c` and `f_impl.h`, Copyright (c)
-//! 2014 Cryptography Research, Inc., MIT License), except for [`mul`]. It takes the order of
-//! the products from `arch_ref64`, which compiles to faster code than the order of
-//! `arch_x86_64`.
+//! The functions follow libdecaf (`src/p448/arch_x86_64/f_impl.c` and `f_impl.h`), except for
+//! [`mul`]. It takes the order of the products from `arch_ref64`, which compiles to faster
+//! code than the order of `arch_x86_64`.
 
 use core::array;
 

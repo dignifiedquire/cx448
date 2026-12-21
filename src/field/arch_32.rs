@@ -1,7 +1,6 @@
 //! Arithmetic modulo `p = 2^448 - 2^224 - 1` on sixteen limbs of 28 bits.
 //!
-//! The functions follow `src/p448/arch_32/f_impl.c` and `f_impl.h` of libdecaf
-//! (Copyright (c) 2014-2016 Cryptography Research, Inc., MIT License).
+//! The functions follow `src/p448/arch_32/f_impl.c` and `f_impl.h` of libdecaf.
 
 use core::array;
 

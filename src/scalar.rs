@@ -1,8 +1,7 @@
 //! Scalars modulo the order of the prime-order subgroup,
 //! `q = 2^446 - 13818066809895115352007386748515426880336692474882178609894547503885`.
 //!
-//! The functions follow `per_curve/scalar.tmpl.c` of libdecaf (Copyright (c) 2015-2016
-//! Cryptography Research, Inc., MIT License), and keep their names.
+//! The functions follow `per_curve/scalar.tmpl.c` of libdecaf and keep their names.
 
 #![allow(
     clippy::must_use_candidate,

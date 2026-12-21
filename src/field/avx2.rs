@@ -4,9 +4,8 @@
 //! register, element `k` in the low 32 bits of lane `k`. This is the representation of Nath and
 //! Sarkar, "Efficient 4-way vectorizations of the Montgomery ladder" (ePrint 2020/378), section
 //! 4, and the ladder step is their Algorithm 8. Each lane runs the multiplication of libdecaf
-//! (`src/p448/arch_32/f_impl.c`, Copyright (c) 2014-2016 Cryptography Research, Inc., MIT
-//! License). No code is taken from hp-ecc-vec, whose Curve448 files carry an LGPL-3.0-or-later
-//! header.
+//! (`src/p448/arch_32/f_impl.c`). No code is taken from hp-ecc-vec, whose Curve448 files carry
+//! an LGPL-3.0-or-later header.
 
 #[cfg(test)]
 mod tests;

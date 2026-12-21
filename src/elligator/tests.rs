@@ -229,9 +229,7 @@ fn from_hash_nonuniform_maps_zero_to_the_identity() {
 fn invert_elligator_nonuniform_finds_the_preimages_of_the_identity() {
     let mut one = [0; 56];
     one[0] = 1;
-    let minus_one = FieldElement::ZERO
-        .sub(&FieldElement::ONE)
-        .serialize();
+    let minus_one = FieldElement::ZERO.sub(&FieldElement::ONE).serialize();
     for ser in [[0; 56], one, minus_one] {
         let p = Point::point_from_hash_nonuniform(&ser);
         assert!(bool::from(p.point_eq(&Point::IDENTITY)));

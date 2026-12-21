@@ -7,8 +7,8 @@ use num_bigint::{BigInt, Sign};
 use proptest::prelude::*;
 
 use super::{
-    COORDINATE_WORDS, SCALAR_WORDS, ShortInteger, TARGET_BITS, shift_and_add, bit_length, mul,
-    MAX_STEPS, split_non_secret, split_within, to_words,
+    COORDINATE_WORDS, MAX_STEPS, SCALAR_WORDS, ShortInteger, TARGET_BITS, bit_length, mul,
+    shift_and_add, split_non_secret, split_within, to_words,
 };
 use crate::scalar::{SC_P, SCALAR_SER_BYTES, Scalar};
 

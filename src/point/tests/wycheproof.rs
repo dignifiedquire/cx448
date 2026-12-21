@@ -4,8 +4,9 @@ extern crate alloc;
 extern crate std;
 
 use alloc::vec::Vec;
-use serde::Deserialize;
 use std::fs::File;
+
+use serde::Deserialize;
 
 use super::{backends, x448_on};
 

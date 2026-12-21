@@ -1,7 +1,7 @@
 //! Arithmetic modulo `p = 2^448 - 2^224 - 1` on eight limbs of 56 bits.
 //!
 //! The multiplication and the squaring follow `gf_mul` and `gf_sqr` of libdecaf
-//! (`src/p448/arch_ref64/f_impl.c`, Copyright (c) 2014 Cryptography Research, Inc., MIT License).
+//! (`src/p448/arch_ref64/f_impl.c`).
 
 use core::array;
 

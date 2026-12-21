@@ -3,9 +3,8 @@
 //!
 //! The algorithm is Algorithm 4 of Pornin, "Optimized lattice basis reduction in dimension 2,
 //! and fast Schnorr and EdDSA signature verification" (2020), with words dropped as in its
-//! section 3. The steps on words follow crrl (`src/backend/w64/lagrange.rs`, Copyright (c)
-//! 2022 Thomas Pornin, MIT License). crrl runs until the inner product stops shrinking. This
-//! module leaves at line 9 of the algorithm.
+//! section 3. The steps on words follow crrl (`src/backend/w64/lagrange.rs`). crrl runs until
+//! the inner product stops shrinking. This module leaves at line 9 of the algorithm.
 
 #![allow(
     clippy::cast_possible_truncation,

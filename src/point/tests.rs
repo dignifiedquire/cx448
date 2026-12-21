@@ -3,11 +3,10 @@ mod wycheproof;
 
 use core::array;
 
-use proptest::prelude::*;
-use subtle::Choice;
-
 use hex_literal::hex;
 use num_bigint::BigUint;
+use proptest::prelude::*;
+use subtle::Choice;
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
 use super::decaf_x448_avx2;
@@ -89,7 +88,9 @@ const TABLE_SIZE: usize = 16;
 const LIMB_MASK: u64 = (1 << 56) - 1;
 
 fn setup_element(tag: u64) -> FieldElement {
-    FieldElement::literal(array::from_fn(|limb| LIMB_MASK ^ ((tag << 8) | (limb as u64 + 1))))
+    FieldElement::literal(array::from_fn(|limb| {
+        LIMB_MASK ^ ((tag << 8) | (limb as u64 + 1))
+    }))
 }
 
 fn setup_point(entry: u64) -> Point {
@@ -352,10 +353,16 @@ fn scalarmul_matches_double_and_add_on_edge_scalars() {
 #[test]
 fn precomputed_scalarmul_matches_double_and_add_on_edge_scalars() {
     let [base, seven] = setup_bases();
-    for (p, table) in [(base, Precomputed::BASE), (seven, Point::precompute(&seven))] {
+    for (p, table) in [
+        (base, Precomputed::BASE),
+        (seven, Point::precompute(&seven)),
+    ] {
         for a in edge_scalars() {
             let expected = double_and_add(&p, &a.encode()).point_encode();
-            assert_eq!(Point::precomputed_scalarmul(&table, &a).point_encode(), expected);
+            assert_eq!(
+                Point::precomputed_scalarmul(&table, &a).point_encode(),
+                expected
+            );
         }
     }
 }
@@ -372,7 +379,9 @@ fn decode_accepts_the_multiples_of_the_generator() {
 #[test]
 fn decode_rejects_the_invalid_encodings() {
     for encoding in vectors::INVALID {
-        assert!(bool::from(Point::point_decode(&encoding, allow_identity()).is_none()));
+        assert!(bool::from(
+            Point::point_decode(&encoding, allow_identity()).is_none()
+        ));
     }
 }
 
@@ -489,8 +498,9 @@ fn eddsa_decoding_rejects_the_points_with_x_of_zero() {
 
 #[test]
 fn eddsa_decoding_rejects_bad_encodings() {
-    let decode =
-        |enc: &[u8; 57]| bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*enc)).is_some());
+    let decode = |enc: &[u8; 57]| {
+        bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*enc)).is_some())
+    };
     let mut high_bits = EDDSA_BASE;
     high_bits[56] |= 0x01;
     assert!(!decode(&high_bits));
@@ -541,7 +551,11 @@ fn x448_matches_the_vectors_of_rfc_7748() {
     ];
     for (scalar, u, expected) in cases {
         for backend in backends() {
-            assert_eq!(x448_on(backend, &u, &scalar).unwrap(), expected, "{backend:?}");
+            assert_eq!(
+                x448_on(backend, &u, &scalar).unwrap(),
+                expected,
+                "{backend:?}"
+            );
         }
     }
 }
@@ -603,9 +617,21 @@ fn x448_key_agreement_matches_rfc_7748() {
     assert_eq!(decaf_x448_generate_key(&XPrivateKey(b)).0, b_public);
     for backend in backends() {
         let base = DECAF_X448_BASE_POINT.0;
-        assert_eq!(x448_on(backend, &base, &a).unwrap(), a_public, "{backend:?}");
-        assert_eq!(x448_on(backend, &b_public, &a).unwrap(), shared, "{backend:?}");
-        assert_eq!(x448_on(backend, &a_public, &b).unwrap(), shared, "{backend:?}");
+        assert_eq!(
+            x448_on(backend, &base, &a).unwrap(),
+            a_public,
+            "{backend:?}"
+        );
+        assert_eq!(
+            x448_on(backend, &b_public, &a).unwrap(),
+            shared,
+            "{backend:?}"
+        );
+        assert_eq!(
+            x448_on(backend, &a_public, &b).unwrap(),
+            shared,
+            "{backend:?}"
+        );
     }
 }
 
@@ -614,7 +640,10 @@ fn x448_reports_a_zero_output() {
     let scalar = [0x42; 56];
     for low_order in [[0; 56], DECAF_X448_BASE_POINT.0.map(|b| b / 5)] {
         for backend in backends() {
-            assert!(x448_on(backend, &low_order, &scalar).is_none(), "{backend:?}");
+            assert!(
+                x448_on(backend, &low_order, &scalar).is_none(),
+                "{backend:?}"
+            );
         }
     }
 }
@@ -674,7 +703,9 @@ fn x448_matches_double_and_add_on_edge_scalars() {
         bytes[..encoded.len()].copy_from_slice(&encoded);
         bytes
     });
-    let scalars = [[0x00; 56], [0xff; 56], [0x55; 56], [0xaa; 56], below, at, above];
+    let scalars = [
+        [0x00; 56], [0xff; 56], [0x55; 56], [0xaa; 56], below, at, above,
+    ];
     for p in setup_bases() {
         let u = p.point_mul_by_ratio_and_encode_like_x448().0;
         for scalar in &scalars {
@@ -738,8 +769,14 @@ fn base_double_scalarmul_eq_non_secret_agrees_with_the_full_size_scalars_at_the_
             let (a_bytes, b_bytes) = (a.encode(), b.encode());
             assert!(sums_to(a, &p, b, &sum), "{a_bytes:02x?} {b_bytes:02x?}");
             assert!(sums_to(a, &p, b, &sum.point_debugging_torque()));
-            assert!(!sums_to(a, &p, b, &sum.point_add(&Point::BASE)), "{a_bytes:02x?} {b_bytes:02x?}");
-            assert!(!sums_to(a, &p, b, &sum.point_sub(&p)), "{a_bytes:02x?} {b_bytes:02x?}");
+            assert!(
+                !sums_to(a, &p, b, &sum.point_add(&Point::BASE)),
+                "{a_bytes:02x?} {b_bytes:02x?}"
+            );
+            assert!(
+                !sums_to(a, &p, b, &sum.point_sub(&p)),
+                "{a_bytes:02x?} {b_bytes:02x?}"
+            );
         }
     }
 }
@@ -760,7 +797,12 @@ fn base_double_scalarmul_eq_non_secret_handles_the_identity() {
     let fifth = Point::BASE.point_scalarmul(&five);
     assert!(sums_to(&five, &identity, &five, &fifth));
     assert!(sums_to(&zero, &Point::BASE, &five, &fifth));
-    assert!(sums_to(&five, &Point::BASE, &Scalar::ZERO.sub(&five), &torsion));
+    assert!(sums_to(
+        &five,
+        &Point::BASE,
+        &Scalar::ZERO.sub(&five),
+        &torsion
+    ));
 }
 
 proptest! {

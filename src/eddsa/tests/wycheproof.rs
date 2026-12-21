@@ -4,8 +4,9 @@ extern crate alloc;
 extern crate std;
 
 use alloc::vec::Vec;
-use serde::Deserialize;
 use std::fs::File;
+
+use serde::Deserialize;
 
 use super::{
     super::{Mode, Signature, decaf_ed448_verify},
@@ -78,7 +79,13 @@ fn verify_agrees_with_wycheproof() {
                     Mode::Ed448,
                     b"",
                 );
-                let full_size = verify_with_full_size_scalars(&signature, &public_key, &test.msg, Mode::Ed448, b"");
+                let full_size = verify_with_full_size_scalars(
+                    &signature,
+                    &public_key,
+                    &test.msg,
+                    Mode::Ed448,
+                    b"",
+                );
                 assert_eq!(result, full_size, "tcId {}", test.id);
                 result.is_ok()
             });

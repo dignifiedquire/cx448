@@ -1,9 +1,8 @@
 //! Points of the twisted Edwards curve `-x^2 + y^2 = 1 + d * x^2 * y^2` with `d = -39082`,
 //! which is 2-isogenous to Ed448-Goldilocks, and the Decaf448 group on it.
 //!
-//! The functions follow `per_curve/decaf.tmpl.c` of libdecaf (Copyright (c) 2015-2016
-//! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
-//! their names.
+//! The functions follow `per_curve/decaf.tmpl.c` of libdecaf, instantiated for
+//! `ed448goldilocks`, and keep their names.
 
 #![allow(
     clippy::must_use_candidate,
@@ -1417,7 +1416,7 @@ impl Point {
     /// For a point with a part of order four the answer can be wrong.
     ///
     /// libdecaf has no such function. It follows Antipa and others (2005), section 4, and
-    /// `verify_helper_vartime` of crrl (Copyright (c) 2022 Thomas Pornin, MIT License).
+    /// `verify_helper_vartime` of crrl.
     pub fn base_double_scalarmul_eq_non_secret(
         scalar1: &Scalar,
         base2: &Self,

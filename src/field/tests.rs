@@ -304,8 +304,14 @@ fn deserialize_accepts_only_values_below_the_modulus() {
     let mut below = MODULUS;
     below[0] = 0xfe;
     assert!(bool::from(FieldElement::deserialize(&MODULUS).is_none()));
-    assert_eq!(FieldElement::deserialize_reduce(&MODULUS).serialize(), [0; 56]);
-    assert_eq!(FieldElement::deserialize(&below).unwrap().serialize(), below);
+    assert_eq!(
+        FieldElement::deserialize_reduce(&MODULUS).serialize(),
+        [0; 56]
+    );
+    assert_eq!(
+        FieldElement::deserialize(&below).unwrap().serialize(),
+        below
+    );
     assert!(bool::from(FieldElement::deserialize(&[0xff; 56]).is_none()));
     assert!(bool::from(FieldElement::deserialize(&[0; 56]).is_some()));
 }

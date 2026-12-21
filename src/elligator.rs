@@ -1,8 +1,7 @@
 //! The Elligator 2 map onto the Decaf448 group and its inverse.
 //!
-//! The functions follow `per_curve/elligator.tmpl.c` of libdecaf (Copyright (c) 2015-2016
-//! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
-//! their names.
+//! The functions follow `per_curve/elligator.tmpl.c` of libdecaf, instantiated for
+//! `ed448goldilocks`, and keep their names.
 
 #![allow(
     clippy::must_use_candidate,

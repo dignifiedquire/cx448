@@ -1,7 +1,7 @@
 //! The field of integers modulo `p = 2^448 - 2^224 - 1`.
 //!
 //! The functions follow `field.h`, `f_generic.tmpl.c` and `p448/f_arithmetic.c` of libdecaf
-//! (Copyright (c) 2014 Cryptography Research, Inc., MIT License), and keep their names.
+//! and keep their names.
 
 #![allow(
     clippy::must_use_candidate,

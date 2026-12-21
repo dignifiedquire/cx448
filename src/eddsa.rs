@@ -1,8 +1,7 @@
 //! Ed448 signatures of RFC 8032.
 //!
-//! The functions follow `per_curve/eddsa.tmpl.c` of libdecaf (Copyright (c) 2015-2016
-//! Cryptography Research, Inc., MIT License), instantiated for `ed448goldilocks`, and keep
-//! their names.
+//! The functions follow `per_curve/eddsa.tmpl.c` of libdecaf, instantiated for
+//! `ed448goldilocks`, and keep their names.
 
 #![allow(
     clippy::must_use_candidate,
