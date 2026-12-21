@@ -9,7 +9,7 @@ env:
   CARGO_INCREMENTAL: 0
   RUST_BACKTRACE: 1
   # The toolchain of `rust-version` and the clippy that `cargo make clippy-pinned` uses.
-  MSRV: "1.88"
+  MSRV: "1.89"
   CLIPPY_PINNED: "1.89"
   # The nightly toolchain that `cargo make fuzz` uses.
   FUZZ_TOOLCHAIN: "nightly-2026-11-24"

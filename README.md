@@ -3,7 +3,7 @@
 [![Documentation](https://img.shields.io/badge/docs-latest-blue.svg?style=flat-square)](https://docs.rs/cx448/)
 [![Crates.io](https://img.shields.io/crates/v/cx448.svg?style=flat-square)](https://crates.io/crates/cx448)
 [![downloads](https://img.shields.io/crates/d/cx448.svg?style=flat-square)](https://crates.io/crates/cx448)
-[![MSRV](https://img.shields.io/badge/rustc-1.88+-blue.svg?style=flat-square)](https://releases.rs/docs/1.88.0/)
+[![MSRV](https://img.shields.io/badge/rustc-1.89+-blue.svg?style=flat-square)](https://releases.rs/docs/1.89.0/)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE-MIT)
 [![License: Apache 2.0](https://img.shields.io/badge/License-Apache%202.0-blue.svg?style=flat-square)](LICENSE-APACHE)
 [![CI](https://img.shields.io/github/actions/workflow/status/dignifiedquire/cx448/ci.yml?branch=main&style=flat-square&label=CI)](https://github.com/dignifiedquire/cx448/actions/workflows/ci.yml)
