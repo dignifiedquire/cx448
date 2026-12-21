@@ -128,7 +128,9 @@ jobs:
   test-no-avx2:
     runs-on: ubuntu-latest
     env:
-      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: qemu-x86_64 -cpu Nehalem
+      # The newest processor the emulator knows, less AVX2. The runner's own libraries do not
+      # start on its model of an older processor.
+      CARGO_TARGET_X86_64_UNKNOWN_LINUX_GNU_RUNNER: qemu-x86_64 -cpu max,-avx2
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
