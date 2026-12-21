@@ -1159,8 +1159,10 @@ impl Point {
         let basep = Self::point_decode(base, identity);
         let succ = basep.is_some();
         let basep = basep.unwrap_or(Self::BASE);
-        let basep = basep.point_scalarmul(scalar);
-        CtOption::new(basep.point_encode(), succ)
+        let mut basep = basep.point_scalarmul(scalar);
+        let encoded = basep.point_encode();
+        decaf_bzero!(basep);
+        CtOption::new(encoded, succ)
     }
 
     /// Returns the Ed448 encoding of `4 * self`, mapped to Ed448-Goldilocks.
@@ -1557,6 +1559,13 @@ impl zeroize::Zeroize for Point {
         self.y.zeroize();
         self.z.zeroize();
         self.t.zeroize();
+    }
+}
+
+#[cfg(feature = "zeroize")]
+impl zeroize::Zeroize for Precomputed {
+    fn zeroize(&mut self) {
+        self.table.zeroize();
     }
 }
 

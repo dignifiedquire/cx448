@@ -534,12 +534,26 @@ fn the_hash_state_that_absorbs_a_private_key_is_cleared_on_drop() {
 fn zeroize_clears_a_key_pair_and_the_arithmetic_types() {
     use zeroize::Zeroize;
 
-    use crate::{field::FieldElement, point::Point, scalar::Scalar};
+    use crate::{
+        field::FieldElement,
+        point::{Point, Precomputed},
+        scalar::Scalar,
+    };
 
     let mut keypair = Keypair::decaf_ed448_derive_keypair(&PrivateKey(VECTORS[0].secret_key));
     keypair.zeroize();
     assert_eq!(keypair.decaf_ed448_keypair_extract_private_key().0, [0; 57]);
     assert_eq!(keypair.decaf_ed448_keypair_extract_public_key().0, [0; 57]);
+
+    let mut private_key = PrivateKey(VECTORS[0].secret_key);
+    private_key.zeroize();
+    assert_eq!(private_key.0, [0; 57]);
+
+    let mut table = Precomputed::BASE;
+    table.zeroize();
+    assert!(bool::from(
+        Point::precomputed_scalarmul(&table, &Scalar::ONE).point_eq(&Point::IDENTITY)
+    ));
 
     let mut scalar = Scalar::ZERO.sub(&Scalar::ONE);
     scalar.zeroize();

@@ -104,7 +104,9 @@ impl SigningKey {
     pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut secret = [0; 57];
         rng.fill_bytes(&mut secret);
-        Self::from(&secret)
+        let key = Self::from(&secret);
+        crate::point::decaf_bzero!(secret);
+        key
     }
 
     /// Returns the bytes of the private key.
@@ -185,7 +187,9 @@ impl From<SecretKey> for SigningKey {
 
 impl From<&SecretKey> for SigningKey {
     fn from(secret: &SecretKey) -> Self {
-        let (keypair, point) = Keypair::derive_with_point(&PrivateKey(*secret));
+        let mut private_key = PrivateKey(*secret);
+        let (keypair, point) = Keypair::derive_with_point(&private_key);
+        crate::point::decaf_bzero!(private_key);
         let verifying_key = VerifyingKey {
             compressed: *keypair.public_key(),
             point,

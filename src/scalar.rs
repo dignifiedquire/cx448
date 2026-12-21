@@ -256,6 +256,7 @@ impl Scalar {
 
         // Demontgomerize
         let out = Self::sc_montmul(&out, &Self::ONE);
+        crate::point::decaf_bzero!(precmp);
         CtOption::new(out, !out.eq(&Self::ZERO))
     }
 
@@ -351,8 +352,9 @@ impl Scalar {
 
         for chunk in chunks {
             t1 = Self::sc_montmul(&t1, &SC_R2);
-            let (t2, _) = Self::reduce_and_check_range(&Self::scalar_decode_short(chunk));
+            let (mut t2, _) = Self::reduce_and_check_range(&Self::scalar_decode_short(chunk));
             t1 = t1.add(&t2);
+            crate::point::decaf_bzero!(t2);
         }
         t1
     }

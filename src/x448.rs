@@ -28,17 +28,20 @@ fn is_low_order(u: &[u8; 56]) -> Choice {
 #[must_use]
 pub fn x448(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> Option<[u8; 56]> {
     let point = PublicKey::from_bytes(&point_bytes)?;
-    Some(shared(&XPrivateKey(scalar_bytes), &point))
+    let mut secret = XPrivateKey(scalar_bytes);
+    let coordinate = shared(&secret, &point);
+    crate::point::decaf_bzero!(secret);
+    Some(coordinate)
 }
 
 /// Returns the u-coordinate of `scalar_bytes` times the point with u-coordinate
 /// `point_bytes`, which is all zero if that point has low order.
 #[must_use]
 pub fn x448_unchecked(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> [u8; 56] {
-    shared(
-        &XPrivateKey(scalar_bytes),
-        &PublicKey(XCoordinate(point_bytes)),
-    )
+    let mut secret = XPrivateKey(scalar_bytes);
+    let coordinate = shared(&secret, &PublicKey(XCoordinate(point_bytes)));
+    crate::point::decaf_bzero!(secret);
+    coordinate
 }
 
 /// Returns the shared u-coordinate, which is all zero for a point of low order.
@@ -125,7 +128,9 @@ impl EphemeralSecret {
     pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 56];
         rng.fill_bytes(&mut bytes);
-        Self(XPrivateKey(bytes))
+        let secret = Self(XPrivateKey(bytes));
+        crate::point::decaf_bzero!(bytes);
+        secret
     }
 
     /// Returns the secret shared with the holder of `public_key`.
@@ -152,7 +157,9 @@ impl StaticSecret {
     pub fn random_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 56];
         rng.fill_bytes(&mut bytes);
-        Self(XPrivateKey(bytes))
+        let secret = Self(XPrivateKey(bytes));
+        crate::point::decaf_bzero!(bytes);
+        secret
     }
 
     /// Returns the secret shared with the holder of `their_public`.
