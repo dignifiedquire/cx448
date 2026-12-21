@@ -1,2 +1,6 @@
 /target
 /checkct/target
+/fuzz/target
+/fuzz/artifacts
+/fuzz/coverage
+/fuzz/corpus
