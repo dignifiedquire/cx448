@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 pub mod decaf;
+pub mod ed448;
 mod eddsa;
 pub mod edwards;
 mod elligator;
@@ -19,6 +20,7 @@ mod scalars;
 pub mod x448;
 
 pub use decaf::{DecafPoint, DecodeError};
+pub use ed448::{Signature, SignatureError, SigningKey, VerifyingKey};
 pub use edwards::EdwardsPoint;
 #[cfg(feature = "ff")]
 pub use ff;

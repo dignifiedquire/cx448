@@ -1,0 +1,227 @@
+//! Ed448 through the public interface.
+
+#![allow(
+    clippy::expect_used,
+    reason = "the loader of the test vectors runs only inside tests"
+)]
+
+#[path = "../src/eddsa/tests/vectors.rs"]
+mod vectors;
+
+use std::fs::File;
+
+use cx448::{
+    Signature, SignatureError, SigningKey, VerifyingKey,
+    ed448::SecretKey,
+    edwards::EdwardsScalarBytes,
+    shake::{
+        Shake256,
+        digest::{ExtendableOutput, Update, XofReader},
+    },
+};
+use serde::Deserialize;
+use vectors::VECTORS;
+
+#[derive(Deserialize)]
+struct TestFile {
+    #[serde(rename(deserialize = "testGroups"))]
+    groups: Vec<TestGroup>,
+}
+
+#[derive(Deserialize)]
+struct TestGroup {
+    #[serde(rename(deserialize = "publicKey"))]
+    public_key: PublicKey,
+    tests: Vec<Test>,
+}
+
+#[derive(Deserialize)]
+struct PublicKey {
+    #[serde(with = "hex::serde")]
+    pk: Vec<u8>,
+}
+
+#[derive(Deserialize)]
+struct Test {
+    #[serde(rename(deserialize = "tcId"))]
+    id: usize,
+    #[serde(with = "hex::serde")]
+    msg: Vec<u8>,
+    #[serde(with = "hex::serde")]
+    sig: Vec<u8>,
+    result: String,
+}
+
+fn prehash(message: &[u8]) -> Shake256 {
+    let mut hash = Shake256::default();
+    hash.update(message);
+    hash
+}
+
+#[test]
+fn keys_and_signatures_match_rfc_8032() {
+    for v in &VECTORS {
+        let signing_key = SigningKey::from(EdwardsScalarBytes::from(v.secret_key));
+        let verifying_key = signing_key.verifying_key();
+        assert_eq!(verifying_key.to_bytes(), v.public_key, "{}", v.name);
+        assert_eq!(signing_key.as_bytes(), &v.secret_key);
+        assert_eq!(VerifyingKey::from_bytes(&v.public_key), Ok(verifying_key));
+
+        let expected = Signature::from_bytes(&v.signature);
+        if v.prehashed {
+            let hash = prehash(v.message);
+            let mut digest = [0; 64];
+            hash.clone().finalize_xof().read(&mut digest);
+            assert_eq!(signing_key.sign_prehashed(v.context, &hash), Ok(expected));
+            assert_eq!(
+                signing_key.sign_prehashed_bytes(v.context, &digest),
+                Ok(expected)
+            );
+            assert_eq!(
+                verifying_key.verify_prehashed(v.context, &hash, &expected),
+                Ok(())
+            );
+            assert_eq!(
+                verifying_key.verify_prehashed_bytes(v.context, &digest, &expected),
+                Ok(())
+            );
+            assert_eq!(
+                verifying_key.verify_ctx(v.context, v.message, &expected),
+                Err(SignatureError::Verify)
+            );
+        } else {
+            assert_eq!(
+                signing_key.sign_ctx(v.context, v.message),
+                Ok(expected),
+                "{}",
+                v.name
+            );
+            assert_eq!(
+                verifying_key.verify_ctx(v.context, v.message, &expected),
+                Ok(())
+            );
+            if v.context.is_empty() {
+                assert_eq!(signing_key.sign_raw(v.message), expected);
+                assert_eq!(verifying_key.verify_raw(v.message, &expected), Ok(()));
+            } else {
+                assert_eq!(
+                    verifying_key.verify_raw(v.message, &expected),
+                    Err(SignatureError::Verify)
+                );
+            }
+        }
+    }
+}
+
+#[test]
+fn verification_agrees_with_wycheproof() {
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/thirdparty/wycheproof/testvectors_v1/ed448_test.json"
+    );
+    let data_file = File::open(path)
+        .expect("failed to open data file (try running `git submodule update --init`)");
+    let file: TestFile = serde_json::from_reader(data_file).expect("invalid test JSON");
+    let mut count = 0;
+    for group in &file.groups {
+        let verifying_key = VerifyingKey::try_from(group.public_key.pk.as_slice()).unwrap();
+        for test in &group.tests {
+            count += 1;
+            let is_valid = Signature::try_from(test.sig.as_slice())
+                .and_then(|signature| verifying_key.verify_raw(&test.msg, &signature))
+                .is_ok();
+            assert_eq!(is_valid, test.result == "valid", "tcId {}", test.id);
+        }
+    }
+    assert!(count > 80);
+}
+
+#[test]
+fn a_context_of_256_bytes_is_an_error() {
+    let signing_key = SigningKey::from(&VECTORS[0].secret_key);
+    assert!(signing_key.sign_ctx(&[0; 255], b"message").is_ok());
+    assert_eq!(
+        signing_key.sign_ctx(&[0; 256], b"message"),
+        Err(SignatureError::PrehashedContextLength)
+    );
+    assert_eq!(
+        signing_key.sign_prehashed(&[0; 256], &prehash(b"message")),
+        Err(SignatureError::PrehashedContextLength)
+    );
+}
+
+#[test]
+fn byte_conversions_check_lengths_and_points() {
+    let v = &VECTORS[0];
+    assert_eq!(
+        SigningKey::try_from(&v.secret_key[..]),
+        Ok(SigningKey::from(v.secret_key))
+    );
+    assert!(SigningKey::try_from(&v.secret_key[..56]).is_err());
+    let secret: SecretKey = v.secret_key;
+    assert_eq!(SigningKey::from(secret).to_bytes(), v.secret_key);
+
+    assert_eq!(
+        Signature::try_from(&v.signature[..113]),
+        Err(SignatureError::InvalidSignatureLength)
+    );
+    let signature = Signature::from(v.signature);
+    assert_eq!(signature.to_bytes(), v.signature);
+    assert_eq!(signature.r_bytes(), &v.signature[..57]);
+    assert_eq!(signature.s_bytes(), &v.signature[57..]);
+
+    assert!(VerifyingKey::try_from(&v.public_key[..56]).is_err());
+    let mut off_curve = v.public_key;
+    off_curve[56] |= 0x01;
+    assert_eq!(
+        VerifyingKey::from_bytes(&off_curve),
+        Err(SignatureError::InvalidPublicKeyBytes)
+    );
+    let verifying_key = VerifyingKey::from_bytes(&v.public_key).unwrap();
+    assert_eq!(verifying_key.as_bytes(), &v.public_key);
+    assert_eq!(verifying_key.as_ref(), v.public_key);
+}
+
+#[test]
+fn the_identity_and_the_point_of_order_two_are_not_verifying_keys() {
+    let mut identity = [0; 57];
+    identity[0] = 0x01;
+    let mut order_two = [0xff; 57];
+    (order_two[0], order_two[28], order_two[56]) = (0xfe, 0xfe, 0x00);
+    for bytes in [identity, order_two] {
+        assert_eq!(
+            VerifyingKey::from_bytes(&bytes),
+            Err(SignatureError::InvalidPublicKeyBytes)
+        );
+    }
+}
+
+#[test]
+fn a_signing_key_does_not_print_its_bytes() {
+    let signing_key = SigningKey::from([0x42; 57]);
+    let printed = format!("{signing_key:?}");
+    assert!(!printed.contains("66, 66"));
+    assert!(printed.contains("VerifyingKey"));
+}
+
+#[cfg(feature = "rand_core")]
+#[test]
+fn a_generated_key_signs_and_verifies() {
+    use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+
+    let mut rng = ChaCha8Rng::from_seed([9; 32]);
+    let signing_key = SigningKey::generate_from_rng(&mut rng);
+    let other = SigningKey::generate_from_rng(&mut rng);
+    assert_ne!(signing_key, other);
+    let signature = signing_key.sign_raw(b"message");
+    assert_eq!(
+        signing_key
+            .verifying_key()
+            .verify_raw(b"message", &signature),
+        Ok(())
+    );
+    assert_eq!(
+        other.verifying_key().verify_raw(b"message", &signature),
+        Err(SignatureError::Verify)
+    );
+}
