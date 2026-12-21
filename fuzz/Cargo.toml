@@ -1,0 +1,80 @@
+[package]
+name = "cx448-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2024"
+
+# The fuzzers are their own workspace: they need a nightly toolchain and a C compiler.
+[workspace]
+
+[package.metadata]
+cargo-fuzz = true
+
+[dependencies]
+cx448 = { path = "..", features = ["hazmat"] }
+libfuzzer-sys = "0.4"
+
+[build-dependencies]
+cc = "1"
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(fuzzing)"] }
+
+[profile.release]
+debug = 1
+
+[[bin]]
+name = "ed448_sign"
+path = "fuzz_targets/ed448_sign.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "ed448_verify"
+path = "fuzz_targets/ed448_verify.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "elligator"
+path = "fuzz_targets/elligator.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "field"
+path = "fuzz_targets/field.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "point_decode"
+path = "fuzz_targets/point_decode.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "point_ops"
+path = "fuzz_targets/point_ops.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scalar"
+path = "fuzz_targets/scalar.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "x448"
+path = "fuzz_targets/x448.rs"
+test = false
+doc = false
+bench = false
