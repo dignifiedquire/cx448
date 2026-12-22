@@ -16,6 +16,7 @@ impl Group for DecafPoint {
             rng.try_fill_bytes(&mut bytes)?;
             let point = Self::from_uniform_bytes(&bytes);
             if !bool::from(point.is_identity()) {
+                crate::point::decaf_bzero!(bytes);
                 return Ok(point);
             }
         }
