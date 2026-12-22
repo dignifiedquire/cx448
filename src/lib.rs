@@ -3,6 +3,7 @@
 #![deny(unsafe_code)]
 
 pub mod decaf;
+mod eddsa;
 pub mod edwards;
 mod elligator;
 mod field;
