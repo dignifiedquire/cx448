@@ -13,16 +13,16 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 
 use crate::scalar::{SCALAR_SER_BYTES, Scalar};
 
-/// The bytes of a Decaf448 scalar.
+/// A [`DecafScalar`] serialized as a byte array.
 pub type DecafScalarBytes = [u8; 56];
 
-/// Twice the bytes of a Decaf448 scalar.
+/// The input of [`DecafScalar::from_bytes_mod_order_wide`], an 896-bit integer as a byte array.
 pub type WideDecafScalarBytes = [u8; 112];
 
-/// The bytes of an Ed448 scalar.
+/// An [`EdwardsScalar`] serialized as a byte array.
 pub type EdwardsScalarBytes = [u8; 57];
 
-/// Twice the bytes of an Ed448 scalar.
+/// The input of [`EdwardsScalar::from_bytes_mod_order_wide`], a 912-bit integer as a byte array.
 pub type WideEdwardsScalarBytes = [u8; 114];
 
 macro_rules! scalar_type {
@@ -32,49 +32,63 @@ macro_rules! scalar_type {
         pub struct $name(pub(crate) Scalar);
 
         impl $name {
-            /// The additive identity.
+            /// The scalar `0`.
             pub const ZERO: Self = Self(Scalar::ZERO);
 
-            /// The multiplicative identity.
+            /// The scalar `1`.
             pub const ONE: Self = Self(Scalar::ONE);
 
-            /// Returns the scalar with the given little-endian bytes of any length, reduced.
+            /// Construct a scalar by reducing a little-endian integer of any length modulo the
+            /// group order `l`.
             #[must_use]
             pub fn from_bytes_mod_order_slice(bytes: &[u8]) -> Self {
                 Self(Scalar::decode_long(bytes))
             }
 
-            /// Returns `1 / self`, or none for zero.
+            /// Compute the multiplicative inverse of this scalar.
+            ///
+            /// # Returns
+            ///
+            /// * `Some(s)`, where `s` is the inverse of `self`, if `self` is nonzero.
+            /// * `None` if `self` is zero.
             #[must_use]
             pub fn invert(&self) -> CtOption<Self> {
                 self.0.invert().map(Self)
             }
 
-            /// Returns `self / 2`.
+            /// Halve this scalar: compute `self / 2` modulo the group order `l`.
             #[must_use]
             pub fn div_by_2(&self) -> Self {
                 Self(self.0.halve())
             }
 
-            /// Returns `self + self`.
+            /// Add this scalar to itself.
             #[must_use]
             pub fn double(&self) -> Self {
                 Self(self.0.add(&self.0))
             }
 
-            /// Returns `self * self`.
+            /// Compute the square of this scalar.
             #[must_use]
             pub fn square(&self) -> Self {
                 Self(self.0.mul(&self.0))
             }
 
-            /// Returns whether `self` is zero.
+            /// Return whether this scalar is zero.
             #[must_use]
             pub fn is_zero(&self) -> Choice {
                 self.0.eq(&Scalar::ZERO)
             }
 
-            /// Returns a scalar drawn from `rng`, uniform up to a bias below `2^-446`.
+            /// Return a scalar chosen at random using a user-provided RNG.
+            ///
+            /// # Inputs
+            ///
+            /// * `rng`: any RNG which implements the `CryptoRng` interface.
+            ///
+            /// # Returns
+            ///
+            /// A random scalar. The distribution is uniform up to a bias below `2^-446`.
             #[cfg(feature = "rand_core")]
             pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
                 let mut bytes = [0; 2 * SCALAR_SER_BYTES];
@@ -245,36 +259,60 @@ macro_rules! scalar_type {
 }
 
 scalar_type!(
-    /// A scalar of the Decaf448 group, encoded in 56 bytes.
+    /// The `DecafScalar` struct holds an integer modulo the group order `l`, encoded in 56
+    /// bytes as [RFC 9496 §5.4][rfc9496-5.4] specifies.
+    ///
+    /// Both the Decaf448 group and the Ed448 basepoint have prime order
+    /// `l = 2^446 - 13818066809895115352007386748515426880336692474882178609894547503885`.
+    ///
+    /// All arithmetic on scalars is done modulo `l`, in constant time.
+    ///
+    /// [rfc9496-5.4]: https://www.rfc-editor.org/rfc/rfc9496#section-5.4
     DecafScalar
 );
 
 scalar_type!(
-    /// A scalar of Ed448, encoded in 57 bytes as RFC 8032 does.
+    /// The `EdwardsScalar` struct holds an integer modulo the group order `l`, encoded in 57
+    /// bytes as [RFC 8032 §5.2][rfc8032-5.2] does.
+    ///
+    /// Both the Decaf448 group and the Ed448 basepoint have prime order
+    /// `l = 2^446 - 13818066809895115352007386748515426880336692474882178609894547503885`.
+    ///
+    /// All arithmetic on scalars is done modulo `l`, in constant time. An `EdwardsScalar`
+    /// differs from a [`DecafScalar`] only in the length of its encoding.
+    ///
+    /// [rfc8032-5.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
     EdwardsScalar
 );
 
 impl DecafScalar {
-    /// Returns the scalar with the given little-endian bytes, reduced.
+    /// Construct a `DecafScalar` by reducing a 448-bit little-endian integer modulo the
+    /// group order `l`.
     #[must_use]
     pub fn from_bytes_mod_order(bytes: &DecafScalarBytes) -> Self {
         Self(Scalar::decode_reduce(bytes))
     }
 
-    /// Returns the scalar with the given little-endian bytes, reduced.
+    /// Construct a `DecafScalar` by reducing an 896-bit little-endian integer modulo the
+    /// group order `l`.
     #[must_use]
     pub fn from_bytes_mod_order_wide(bytes: &WideDecafScalarBytes) -> Self {
         Self(Scalar::decode_long(bytes))
     }
 
-    /// Returns the scalar with the given little-endian bytes, or none if they are not below
-    /// the group order.
+    /// Attempt to construct a `DecafScalar` from a canonical byte representation.
+    ///
+    /// # Returns
+    ///
+    /// * `Some(s)`, where `s` is the `DecafScalar` corresponding to `bytes`, if `bytes` is a
+    ///   canonical byte representation modulo the group order `l`.
+    /// * `None` if `bytes` is not a canonical byte representation.
     #[must_use]
     pub fn from_canonical_bytes(bytes: &DecafScalarBytes) -> CtOption<Self> {
         Scalar::decode(bytes).map(Self)
     }
 
-    /// Returns the little-endian bytes of the scalar.
+    /// Convert this `DecafScalar` to its little-endian byte encoding.
     #[must_use]
     pub fn to_bytes(&self) -> DecafScalarBytes {
         self.encode()
@@ -282,20 +320,27 @@ impl DecafScalar {
 }
 
 impl EdwardsScalar {
-    /// Returns the scalar with the given little-endian bytes, reduced.
+    /// Construct an `EdwardsScalar` by reducing a 456-bit little-endian integer modulo the
+    /// group order `l`.
     #[must_use]
     pub fn from_bytes_mod_order(bytes: &EdwardsScalarBytes) -> Self {
         Self(Scalar::decode_long(bytes))
     }
 
-    /// Returns the scalar with the given little-endian bytes, reduced.
+    /// Construct an `EdwardsScalar` by reducing a 912-bit little-endian integer modulo the
+    /// group order `l`.
     #[must_use]
     pub fn from_bytes_mod_order_wide(bytes: &WideEdwardsScalarBytes) -> Self {
         Self(Scalar::decode_long(bytes))
     }
 
-    /// Returns the scalar with the given little-endian bytes, or none if they are not below
-    /// the group order.
+    /// Attempt to construct an `EdwardsScalar` from a canonical byte representation.
+    ///
+    /// # Returns
+    ///
+    /// * `Some(s)`, where `s` is the `EdwardsScalar` corresponding to `bytes`, if `bytes` is
+    ///   a canonical byte representation modulo the group order `l`.
+    /// * `None` if `bytes` is not a canonical byte representation.
     #[must_use]
     pub fn from_canonical_bytes(bytes: &EdwardsScalarBytes) -> CtOption<Self> {
         let (low, top) = bytes.split_first_chunk::<56>().unwrap_or((&[0; 56], &[]));
@@ -303,7 +348,8 @@ impl EdwardsScalar {
         Scalar::decode(low).and_then(|scalar| CtOption::new(Self(scalar), is_top_zero))
     }
 
-    /// Returns the little-endian bytes of the scalar, with a last byte of zero as in RFC 8032.
+    /// Convert this `EdwardsScalar` to the 57-byte little-endian encoding of RFC 8032, whose
+    /// last byte is zero.
     #[must_use]
     pub fn to_bytes_rfc_8032(&self) -> EdwardsScalarBytes {
         let mut bytes = [0; 57];
@@ -314,12 +360,14 @@ impl EdwardsScalar {
 }
 
 impl From<DecafScalar> for EdwardsScalar {
+    /// Convert a `DecafScalar` to the `EdwardsScalar` with the same value.
     fn from(scalar: DecafScalar) -> Self {
         Self(scalar.0)
     }
 }
 
 impl From<EdwardsScalar> for DecafScalar {
+    /// Convert an `EdwardsScalar` to the `DecafScalar` with the same value.
     fn from(scalar: EdwardsScalar) -> Self {
         Self(scalar.0)
     }

@@ -1,4 +1,58 @@
-//! The Decaf448 group of RFC 9496, a group of prime order built on Ed448-Goldilocks.
+//! An implementation of Decaf448, as specified in [RFC 9496][rfc9496], which provides a
+//! prime-order group.
+//!
+//! # The Decaf448 Group
+//!
+//! Decaf448 is Mike Hamburg's Decaf scheme applied to Ed448-Goldilocks, a curve of cofactor
+//! `4`. Most cryptographic systems require a group of prime order, while an Edwards curve
+//! provides a group whose order is a small multiple of a prime. Decaf uses a quotient group
+//! to implement a prime-order group on such a curve. See [_Decaf: Eliminating cofactors
+//! through point compression_](https://eprint.iacr.org/2015/673.pdf).
+//!
+//! Decaf448 elements are provided by the [`DecafPoint`] struct.
+//!
+//! # Encoding and Decoding
+//!
+//! Encoding is done by converting to and from a [`CompressedDecaf`] struct, which is a typed
+//! wrapper around `[u8; 56]`. The format is that of [RFC 9496 §5.3][rfc9496-5.3].
+//!
+//! # Equality Testing
+//!
+//! The [`DecafPoint`] struct implements the [`subtle::ConstantTimeEq`] trait for
+//! constant-time equality checking, and also uses this to ensure `Eq` equality checking runs
+//! in constant time.
+//!
+//! # Scalars
+//!
+//! Scalars are represented by the [`DecafScalar`] struct. To construct a scalar, see
+//! [`DecafScalar::from_canonical_bytes`] or [`DecafScalar::from_bytes_mod_order_wide`].
+//!
+//! # Scalar Multiplication
+//!
+//! Scalar multiplication on Decaf448 elements is provided by:
+//!
+//! * the `*` operator between a [`DecafScalar`] and a [`DecafPoint`], which performs
+//!   constant-time variable-base scalar multiplication.
+//!
+//! * [`DecafPoint::mul_by_generator`], which performs constant-time fixed-base scalar
+//!   multiplication with a precomputed table.
+//!
+//! * [`DecafPoint::vartime_double_scalar_mul_generator`], which performs variable-time
+//!   double-base scalar multiplication.
+//!
+//! # Random Points and Hashing to Decaf448
+//!
+//! The Decaf448 group comes equipped with an Elligator map. This is used to implement
+//!
+//! * `DecafPoint::random()`, which generates random elements from an RNG, enabled by the
+//!   `rand_core` feature.
+//!
+//! * [`DecafPoint::from_uniform_bytes`], the element derivation function of
+//!   [RFC 9496 §5.3.4][rfc9496-5.3.4].
+//!
+//! [rfc9496]: https://www.rfc-editor.org/rfc/rfc9496
+//! [rfc9496-5.3]: https://www.rfc-editor.org/rfc/rfc9496#section-5.3
+//! [rfc9496-5.3.4]: https://www.rfc-editor.org/rfc/rfc9496#section-5.3.4
 
 #[cfg(feature = "group")]
 mod group;
@@ -15,54 +69,73 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 use crate::point::{Identity, Point, Precomputed};
 pub use crate::scalars::{DecafScalar, DecafScalarBytes, WideDecafScalarBytes};
 
-/// The bytes of an encoded element.
+/// A Decaf448 element serialized as a byte array.
 pub type DecafPointBytes = [u8; 56];
 
-/// An element of the Decaf448 group.
+/// A `DecafPoint` represents an element of the Decaf448 group.
 ///
-/// Two values are equal if they are the same element, whatever their coordinates.
+/// Internally, each element is represented by a curve point. Two values are equal if they
+/// represent the same element, whatever their coordinates.
 #[derive(Clone, Copy)]
 pub struct DecafPoint(pub(crate) Point);
 
 impl DecafPoint {
-    /// The generator of the group.
+    /// The Decaf448 basepoint, the canonical generator of [RFC 9496 §5][rfc9496-5].
+    ///
+    /// [rfc9496-5]: https://www.rfc-editor.org/rfc/rfc9496#section-5
     pub const GENERATOR: Self = Self(Point::BASE);
 
-    /// The identity of the group.
+    /// The identity element.
     pub const IDENTITY: Self = Self(Point::IDENTITY);
 
-    /// Returns whether `self` is the identity.
+    /// Return whether this element is the identity element.
     #[must_use]
     pub fn is_identity(&self) -> Choice {
         self.ct_eq(&Self::IDENTITY)
     }
 
-    /// Returns `self + self`.
+    /// Add this element to itself.
     #[must_use]
     pub fn double(&self) -> Self {
         Self(self.0.point_double())
     }
 
-    /// Returns the encoding of `self`.
+    /// Compress this element using the Decaf448 encoding.
     #[must_use]
     pub fn compress(&self) -> CompressedDecaf {
         CompressedDecaf(self.0.point_encode())
     }
 
-    /// Returns the element that the 112 bytes map to, uniform over the group for uniform
-    /// bytes. This is the element derivation of RFC 9496, section 5.3.4.
+    /// Construct a `DecafPoint` from 112 bytes of data, as the element derivation function
+    /// of [RFC 9496 §5.3.4][rfc9496-5.3.4] specifies.
+    ///
+    /// If the input bytes are uniformly random, the resulting element is uniformly
+    /// distributed over the group, and its discrete log with respect to other elements is
+    /// unknown.
+    ///
+    /// # Implementation
+    ///
+    /// This function splits the input into two 56-byte halves, applies the Elligator map to
+    /// each, and adds the results.
+    ///
+    /// [rfc9496-5.3.4]: https://www.rfc-editor.org/rfc/rfc9496#section-5.3.4
     #[must_use]
     pub fn from_uniform_bytes(bytes: &[u8; 112]) -> Self {
         Self(Point::point_from_hash_uniform(bytes))
     }
 
-    /// Returns `scalar` times the generator, faster than the multiplication operator.
+    /// Fixed-base scalar multiplication by the Decaf448 basepoint.
+    ///
+    /// Uses a precomputed basepoint table, which makes it faster than the `*` operator.
     #[must_use]
     pub fn mul_by_generator(scalar: &DecafScalar) -> Self {
         Self(Point::precomputed_scalarmul(&Precomputed::BASE, &scalar.0))
     }
 
-    /// Returns `a * GENERATOR + b * point`. The time depends on all inputs.
+    /// Compute `a * GENERATOR + b * point` in variable time, where `GENERATOR` is the
+    /// Decaf448 basepoint.
+    ///
+    /// The time depends on all inputs, so they must be public.
     #[must_use]
     pub fn vartime_double_scalar_mul_generator(
         a: &DecafScalar,
@@ -74,7 +147,19 @@ impl DecafPoint {
         ))
     }
 
-    /// Returns an element drawn from `rng`, uniform over the group.
+    /// Return a `DecafPoint` chosen uniformly at random using a user-provided RNG.
+    ///
+    /// # Inputs
+    ///
+    /// * `rng`: any RNG which implements the `CryptoRng` interface.
+    ///
+    /// # Returns
+    ///
+    /// A random element of the Decaf448 group.
+    ///
+    /// # Implementation
+    ///
+    /// Uses [`DecafPoint::from_uniform_bytes`] on 112 bytes of the RNG.
     #[cfg(feature = "rand_core")]
     pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 112];
@@ -257,6 +342,7 @@ impl<'a> Sum<&'a Self> for DecafPoint {
 }
 
 impl From<DecafPoint> for DecafPointBytes {
+    /// Compress a `DecafPoint` to a byte array.
     fn from(point: DecafPoint) -> Self {
         point.compress().0
     }
@@ -265,6 +351,11 @@ impl From<DecafPoint> for DecafPointBytes {
 impl TryFrom<&DecafPointBytes> for DecafPoint {
     type Error = DecodeError;
 
+    /// Attempt to decompress to a `DecafPoint`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError`] if `bytes` is not the canonical encoding of an element.
     fn try_from(bytes: &DecafPointBytes) -> Result<Self, DecodeError> {
         Option::from(CompressedDecaf(*bytes).decompress()).ok_or(DecodeError)
     }
@@ -273,6 +364,12 @@ impl TryFrom<&DecafPointBytes> for DecafPoint {
 impl TryFrom<&[u8]> for DecafPoint {
     type Error = DecodeError;
 
+    /// Attempt to decompress a slice of bytes to a `DecafPoint`.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError`] if the slice does not have a length of 56, or if it is not
+    /// the canonical encoding of an element.
     fn try_from(bytes: &[u8]) -> Result<Self, DecodeError> {
         let bytes = DecafPointBytes::try_from(bytes).map_err(|_| DecodeError)?;
         Self::try_from(&bytes)
@@ -287,7 +384,13 @@ impl zeroize::Zeroize for DecafPoint {
     }
 }
 
-/// Bytes that do not encode an element.
+/// An error in decoding a point or an element from bytes.
+///
+/// This error may arise due to:
+///
+/// * Being given bytes with a length different to what was expected.
+///
+/// * Bytes that are not the valid encoding of a point or of an element.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct DecodeError;
 
@@ -299,27 +402,35 @@ impl fmt::Display for DecodeError {
 
 impl Error for DecodeError {}
 
-/// The encoding of an element of the Decaf448 group, which may be invalid.
+/// A Decaf448 element, in compressed wire format.
+///
+/// The Decaf448 encoding is canonical, so two elements are equal if and only if their
+/// encodings are equal. A `CompressedDecaf` may hold bytes that are not a valid encoding.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct CompressedDecaf(pub DecafPointBytes);
 
 impl CompressedDecaf {
-    /// The encoding of the identity.
+    /// The compressed form of the identity element.
     pub const IDENTITY: Self = Self([0; 56]);
 
-    /// Returns the element with this encoding, or none if the encoding is invalid.
+    /// Attempt to decompress to a [`DecafPoint`].
+    ///
+    /// # Returns
+    ///
+    /// * `Some(DecafPoint)` if `self` was the canonical encoding of an element.
+    /// * `None` if `self` was not the canonical encoding of an element.
     #[must_use]
     pub fn decompress(&self) -> CtOption<DecafPoint> {
         Point::point_decode(&self.0, Identity::Allow).map(DecafPoint)
     }
 
-    /// Returns the bytes of the encoding.
+    /// View this `CompressedDecaf` as an array of bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &DecafPointBytes {
         &self.0
     }
 
-    /// Returns the bytes of the encoding.
+    /// Copy the bytes of this `CompressedDecaf`.
     #[must_use]
     pub fn to_bytes(&self) -> DecafPointBytes {
         self.0
@@ -353,6 +464,11 @@ impl From<DecafPointBytes> for CompressedDecaf {
 impl TryFrom<&[u8]> for CompressedDecaf {
     type Error = DecodeError;
 
+    /// Construct a `CompressedDecaf` from a slice of bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError`] if the input `bytes` slice does not have a length of 56.
     fn try_from(bytes: &[u8]) -> Result<Self, DecodeError> {
         DecafPointBytes::try_from(bytes)
             .map(Self)

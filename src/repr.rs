@@ -1,6 +1,9 @@
 //! The byte representation the `ff` and `group` traits ask for.
 
-/// `N` bytes with a [`Default`], which arrays of this length do not have.
+/// A byte array of length `N` that implements [`Default`], as the byte representations of
+/// the `ff` and `group` traits must.
+///
+/// Arrays longer than 32 bytes do not implement [`Default`].
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct ByteRepr<const N: usize>(pub [u8; N]);
 

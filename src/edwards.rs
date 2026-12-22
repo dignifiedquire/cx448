@@ -1,4 +1,57 @@
-//! The points of Ed448-Goldilocks, the curve `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of RFC 8032.
+//! Group operations for Ed448-Goldilocks, the Edwards curve
+//! `x^2 + y^2 = 1 - 39081 * x^2 * y^2` of [RFC 8032][rfc8032].
+//!
+//! ## Encoding and Decoding
+//!
+//! Encoding is done by converting to and from a [`CompressedEdwardsY`] struct, which is a
+//! typed wrapper around `[u8; 57]`. The format is that of [RFC 8032 §5.2.2][rfc8032-5.2.2].
+//!
+//! ## Equality Testing
+//!
+//! The [`EdwardsPoint`] struct implements the [`subtle::ConstantTimeEq`] trait for
+//! constant-time equality checking, and also uses this to ensure `Eq` equality checking runs
+//! in constant time.
+//!
+//! ## Cofactor-related functions
+//!
+//! The order of the group of points on the curve is `4 * l` for a prime `l`. The points
+//! whose order divides `4` form the torsion subgroup, and the points whose order divides `l`
+//! form the prime-order subgroup.
+//!
+//! To test if a point is in the prime-order subgroup, use
+//! [`EdwardsPoint::is_torsion_free`].
+//!
+//! To multiply by the cofactor, use [`EdwardsSubgroupPoint::from_cleared_cofactor`].
+//!
+//! The [`EdwardsSubgroupPoint`] struct holds a point that is known to be in the prime-order
+//! subgroup. To avoid dealing with cofactors entirely, consider using
+//! [Decaf448](crate::decaf).
+//!
+//! ## Scalars
+//!
+//! Scalars are represented by the [`EdwardsScalar`] struct. To construct a scalar, see
+//! [`EdwardsScalar::from_canonical_bytes`] or [`EdwardsScalar::from_bytes_mod_order_wide`].
+//!
+//! ## Scalar Multiplication
+//!
+//! Scalar multiplication on Edwards points is provided by the `*` operator between an
+//! [`EdwardsScalar`] and an [`EdwardsPoint`], which performs constant-time variable-base
+//! scalar multiplication.
+//!
+//! ## Implementation
+//!
+//! The Edwards arithmetic is implemented using the extended coordinates of Hisil, Wong,
+//! Carter, and Dawson, and the corresponding complete formulas.
+//!
+//! ## Validity Checking
+//!
+//! There is no function for checking whether a point is valid. Instead, the
+//! [`EdwardsPoint`] struct is guaranteed to hold a valid point on the curve. An
+//! [`EdwardsPoint`] can only be created via successful decompression of a compressed point,
+//! or else by operations on other valid points.
+//!
+//! [rfc8032]: https://www.rfc-editor.org/rfc/rfc8032
+//! [rfc8032-5.2.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.2
 
 #[cfg(feature = "group")]
 mod group;
@@ -24,7 +77,7 @@ use crate::{
     scalar::{SCALAR_SER_BYTES, Scalar},
 };
 
-/// The bytes of an encoded point of Ed448.
+/// An Ed448-Goldilocks point serialized as a byte array.
 pub type PointBytes = [u8; 57];
 
 /// The coefficient `d` of the curve, RFC 8032, section 5.2.
@@ -37,12 +90,14 @@ const EDWARDS_D: i32 = -39081;
 /// `k = 4` and 120 for `k = 5`, the minimum. Two digits of four bits fill a byte.
 const WINDOW_BITS: usize = 4;
 
-/// A point of the curve, in the extended coordinates of Hisil, Wong, Carter and Dawson.
+/// An `EdwardsPoint` represents a point on Ed448-Goldilocks.
 ///
-/// The point is `(x / z, y / z)`, and `t = x * y / z`. The group has order `4 * l` for the
-/// prime `l`, and the operations are correct on all of it.
+/// The point may be anywhere in the group of order `4 * l`, and the operations are correct
+/// on all of it. An [`EdwardsSubgroupPoint`] is restricted to the prime-order subgroup.
 ///
-/// Two values are equal if they are the same point, whatever their coordinates.
+/// Internally the point is held in the extended coordinates `(x / z, y / z)` with
+/// `t = x * y / z`. Two values are equal if they are the same point, whatever their
+/// coordinates.
 #[derive(Clone, Copy)]
 pub struct EdwardsPoint {
     x: FieldElement,
@@ -52,7 +107,10 @@ pub struct EdwardsPoint {
 }
 
 impl EdwardsPoint {
-    /// The generator of the subgroup of order `l`, the point `B` of RFC 8032.
+    /// The Ed448 basepoint, the point `B` of [RFC 8032 §5.2][rfc8032-5.2], which generates
+    /// the prime-order subgroup.
+    ///
+    /// [rfc8032-5.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
     pub const GENERATOR: Self = Self {
         x: AffinePoint::GENERATOR.x,
         y: AffinePoint::GENERATOR.y,
@@ -69,7 +127,7 @@ impl EdwardsPoint {
         ]),
     };
 
-    /// The identity, `(0, 1)`.
+    /// The identity element, the point `(0, 1)`.
     pub const IDENTITY: Self = Self {
         x: FieldElement::ZERO,
         y: FieldElement::ONE,
@@ -77,13 +135,13 @@ impl EdwardsPoint {
         t: FieldElement::ZERO,
     };
 
-    /// Returns whether `self` is the identity.
+    /// Return whether this point is the identity element.
     #[must_use]
     pub fn is_identity(&self) -> Choice {
         self.ct_eq(&Self::IDENTITY)
     }
 
-    /// Returns `self + self`.
+    /// Add this point to itself.
     #[must_use]
     pub fn double(&self) -> Self {
         let a = self.x.sqr();
@@ -102,7 +160,14 @@ impl EdwardsPoint {
         }
     }
 
-    /// Returns whether `self` is in the subgroup of order `l`.
+    /// Determine if this point is "torsion-free", i.e., is contained in the prime-order
+    /// subgroup.
+    ///
+    /// # Returns
+    ///
+    /// * `true` if `self` has zero torsion component and is in the prime-order subgroup.
+    /// * `false` if `self` has a nonzero torsion component and is not in the prime-order
+    ///   subgroup.
     #[must_use]
     pub fn is_torsion_free(&self) -> Choice {
         let order_minus_one = Scalar::ZERO.sub(&Scalar::ONE).encode();
@@ -111,7 +176,7 @@ impl EdwardsPoint {
             .is_identity()
     }
 
-    /// Returns the point in affine coordinates.
+    /// Dehomogenize to an [`AffinePoint`].
     #[must_use]
     pub fn to_affine(&self) -> AffinePoint {
         let z_inverse = self.z.invert();
@@ -121,16 +186,21 @@ impl EdwardsPoint {
         }
     }
 
-    /// Returns the encoding of `self`, as in RFC 8032, section 5.2.2.
+    /// Compress this point to [`CompressedEdwardsY`] format.
     #[must_use]
     pub fn compress(&self) -> CompressedEdwardsY {
         self.to_affine().compress()
     }
 
-    /// Returns the u-coordinate of the image of `self` on Curve448, under the isogeny of
-    /// RFC 7748, section 4.2.
+    /// Convert this `EdwardsPoint` to the corresponding [`MontgomeryPoint`] on Curve448.
     ///
-    /// A point with `x = 0` maps to zero.
+    /// The conversion is the 4-isogeny of [RFC 7748 §4.2][rfc7748-4.2]. It has exceptional
+    /// cases: a point with `x = 0`, such as the identity, is sent to the point `u = 0`.
+    ///
+    /// Note that this is a one-way conversion, since the Montgomery model does not retain
+    /// sign information.
+    ///
+    /// [rfc7748-4.2]: https://www.rfc-editor.org/rfc/rfc7748#section-4.2
     #[must_use]
     pub fn to_montgomery(&self) -> MontgomeryPoint {
         let u = self.y.mul(&self.x.invert()).sqr();
@@ -313,7 +383,9 @@ point_op!(Sub, sub, SubAssign, sub_assign, sub_point);
 impl Mul<&EdwardsScalar> for &EdwardsPoint {
     type Output = EdwardsPoint;
 
-    /// Returns `self` times the integer `rhs`, which is below `l`.
+    /// Scalar multiplication: compute `rhs * self`.
+    ///
+    /// This is constant-time variable-base scalar multiplication.
     fn mul(self, rhs: &EdwardsScalar) -> EdwardsPoint {
         self.mul_bytes(&rhs.0.encode())
     }
@@ -396,6 +468,7 @@ impl From<EdwardsPoint> for AffinePoint {
 }
 
 impl From<EdwardsPoint> for PointBytes {
+    /// Compress an `EdwardsPoint` to a byte array.
     fn from(point: EdwardsPoint) -> Self {
         point.compress().0
     }
@@ -404,7 +477,11 @@ impl From<EdwardsPoint> for PointBytes {
 impl TryFrom<&PointBytes> for EdwardsPoint {
     type Error = DecodeError;
 
-    /// Returns the point of the subgroup of order `l` that `bytes` encode.
+    /// Attempt to decompress to an `EdwardsPoint` in the prime-order subgroup.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError`] if [`CompressedEdwardsY::decompress`] fails.
     fn try_from(bytes: &PointBytes) -> Result<Self, DecodeError> {
         let point = CompressedEdwardsY(*bytes).decompress();
         Option::<AffinePoint>::from(point)
@@ -424,7 +501,7 @@ impl zeroize::Zeroize for EdwardsPoint {
     }
 }
 
-/// A point of the curve as `(x, y)`.
+/// An `AffinePoint` represents a point on Ed448-Goldilocks in affine coordinates `(x, y)`.
 #[derive(Clone, Copy)]
 pub struct AffinePoint {
     x: FieldElement,
@@ -432,7 +509,10 @@ pub struct AffinePoint {
 }
 
 impl AffinePoint {
-    /// The generator of the subgroup of order `l`, the point `B` of RFC 8032.
+    /// The Ed448 basepoint, the point `B` of [RFC 8032 §5.2][rfc8032-5.2], which generates
+    /// the prime-order subgroup.
+    ///
+    /// [rfc8032-5.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2
     pub const GENERATOR: Self = Self {
         x: FieldElement::literal([
             0x0026_a82b_c70c_c05e,
@@ -456,25 +536,25 @@ impl AffinePoint {
         ]),
     };
 
-    /// The identity, `(0, 1)`.
+    /// The identity element, the point `(0, 1)`.
     pub const IDENTITY: Self = Self {
         x: FieldElement::ZERO,
         y: FieldElement::ONE,
     };
 
-    /// Returns the canonical bytes of `x`, in little-endian order.
+    /// Convert the `x`-coordinate to its canonical little-endian byte encoding.
     #[must_use]
     pub fn x(&self) -> [u8; 56] {
         self.x.serialize()
     }
 
-    /// Returns the canonical bytes of `y`, in little-endian order.
+    /// Convert the `y`-coordinate to its canonical little-endian byte encoding.
     #[must_use]
     pub fn y(&self) -> [u8; 56] {
         self.y.serialize()
     }
 
-    /// Returns the point in extended coordinates.
+    /// Convert to an [`EdwardsPoint`] in extended coordinates.
     #[must_use]
     pub fn to_edwards(&self) -> EdwardsPoint {
         EdwardsPoint {
@@ -485,7 +565,7 @@ impl AffinePoint {
         }
     }
 
-    /// Returns the encoding of `self`, as in RFC 8032, section 5.2.2.
+    /// Compress this point to [`CompressedEdwardsY`] format.
     #[must_use]
     pub fn compress(&self) -> CompressedEdwardsY {
         let y = self.y.serialize();
@@ -531,13 +611,19 @@ impl PartialEq for AffinePoint {
 
 impl Eq for AffinePoint {}
 
-/// The 57 bytes that encode a point: `y` in little-endian order, and the low bit of `x` in
-/// the top bit of the last byte.
+/// In "Edwards y" / "Ed448" format, the curve point `(x, y)` is determined by the
+/// `y`-coordinate and the sign of `x`.
+///
+/// The first 56 bytes of a `CompressedEdwardsY` represent the `y`-coordinate in
+/// little-endian order. The high bit of the 57th byte gives the sign of `x`, and the other
+/// bits of that byte are zero. See [RFC 8032 §5.2.2][rfc8032-5.2.2].
+///
+/// [rfc8032-5.2.2]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.2
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct CompressedEdwardsY(pub PointBytes);
 
 impl CompressedEdwardsY {
-    /// The encoding of the generator.
+    /// The compressed form of the Ed448 basepoint.
     pub const GENERATOR: Self = Self([
         0x14, 0xfa, 0x30, 0xf2, 0x5b, 0x79, 0x08, 0x98, 0xad, 0xc8, 0xd7, 0x4e, 0x2c, 0x13, 0xbd,
         0xfd, 0xc4, 0x39, 0x7c, 0xe6, 0x1c, 0xff, 0xd3, 0x3a, 0xd7, 0xc2, 0xa0, 0x05, 0x1e, 0x9c,
@@ -545,16 +631,24 @@ impl CompressedEdwardsY {
         0x20, 0x76, 0x88, 0x24, 0xbc, 0xb6, 0x6e, 0x71, 0x46, 0x3f, 0x69, 0x00,
     ]);
 
-    /// The encoding of the identity.
+    /// The compressed form of the identity element.
     pub const IDENTITY: Self = {
         let mut bytes = [0; 57];
         bytes[0] = 1;
         Self(bytes)
     };
 
-    /// Returns the point that the bytes encode, as in RFC 8032, section 5.2.3.
+    /// Attempt to decompress to an [`AffinePoint`] according to
+    /// [RFC 8032 §5.2.3][rfc8032-5.2.3].
     ///
-    /// The point may lie outside the subgroup of order `l`.
+    /// Returns `None` if the input does not encode a curve point, the encoded `y`-coordinate
+    /// is not reduced modulo the field modulus, or the `x`-coordinate is zero and the sign
+    /// bit is set.
+    ///
+    /// Accepts points with a nonzero torsion component. To accept only points of the
+    /// prime-order subgroup, use [`Self::decompress`].
+    ///
+    /// [rfc8032-5.2.3]: https://www.rfc-editor.org/rfc/rfc8032#section-5.2.3
     #[must_use]
     pub fn decompress_unchecked(&self) -> CtOption<AffinePoint> {
         let (y_bytes, last) = self
@@ -586,20 +680,23 @@ impl CompressedEdwardsY {
         })
     }
 
-    /// Returns the point of the subgroup of order `l` that the bytes encode.
+    /// Attempt to decompress to an [`AffinePoint`] in the prime-order subgroup.
+    ///
+    /// Returns `None` if [`Self::decompress_unchecked`] fails, or if the point has a nonzero
+    /// torsion component.
     #[must_use]
     pub fn decompress(&self) -> CtOption<AffinePoint> {
         self.decompress_unchecked()
             .and_then(|point| CtOption::new(point, point.to_edwards().is_torsion_free()))
     }
 
-    /// Returns the bytes.
+    /// View this `CompressedEdwardsY` as an array of bytes.
     #[must_use]
     pub fn as_bytes(&self) -> &PointBytes {
         &self.0
     }
 
-    /// Returns a copy of the bytes.
+    /// Copy this `CompressedEdwardsY` to an array of bytes.
     #[must_use]
     pub fn to_bytes(&self) -> PointBytes {
         self.0
@@ -633,6 +730,11 @@ impl From<PointBytes> for CompressedEdwardsY {
 impl TryFrom<&[u8]> for CompressedEdwardsY {
     type Error = DecodeError;
 
+    /// Construct a `CompressedEdwardsY` from a slice of bytes.
+    ///
+    /// # Errors
+    ///
+    /// Returns [`DecodeError`] if the input `bytes` slice does not have a length of 57.
     fn try_from(bytes: &[u8]) -> Result<Self, DecodeError> {
         PointBytes::try_from(bytes)
             .map(Self)

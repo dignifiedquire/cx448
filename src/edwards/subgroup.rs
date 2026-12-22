@@ -10,51 +10,59 @@ use subtle::{Choice, ConditionallySelectable, ConstantTimeEq, CtOption};
 use super::{CompressedEdwardsY, EdwardsPoint};
 use crate::scalars::EdwardsScalar;
 
-/// A point of the subgroup of prime order `l` of Ed448-Goldilocks.
+/// An `EdwardsSubgroupPoint` represents a point in the prime-order subgroup of
+/// Ed448-Goldilocks.
 ///
-/// Every value is in the subgroup: the constructors check it, and the operations keep it.
+/// Internally, an `EdwardsSubgroupPoint` is a wrapper type around [`EdwardsPoint`]. The
+/// constructors check that the point is in the subgroup, and the operations keep it there.
 /// The scalars act on this subgroup as a field does, which they do not on the whole curve.
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq)]
 pub struct EdwardsSubgroupPoint(EdwardsPoint);
 
 impl EdwardsSubgroupPoint {
-    /// The generator of the subgroup, the point `B` of RFC 8032.
+    /// The Ed448 basepoint, which generates the prime-order subgroup.
     pub const GENERATOR: Self = Self(EdwardsPoint::GENERATOR);
 
-    /// The identity.
+    /// The identity element.
     pub const IDENTITY: Self = Self(EdwardsPoint::IDENTITY);
 
-    /// Returns `point` if it is in the subgroup.
+    /// Construct an `EdwardsSubgroupPoint` from an [`EdwardsPoint`].
+    ///
+    /// Returns `None` if the point has a nonzero torsion component.
     #[must_use]
     pub fn new(point: EdwardsPoint) -> CtOption<Self> {
         CtOption::new(Self(point), point.is_torsion_free())
     }
 
-    /// Returns `4 * point`, which is in the subgroup for every point of the curve.
+    /// Multiply an [`EdwardsPoint`] by the cofactor `4`.
+    ///
+    /// The result is in the prime-order subgroup for every point of the curve.
     #[must_use]
     pub fn from_cleared_cofactor(point: &EdwardsPoint) -> Self {
         Self(point.double().double())
     }
 
-    /// Returns the point of the subgroup that `bytes` encode.
+    /// Attempt to decompress to an `EdwardsSubgroupPoint`.
+    ///
+    /// Returns `None` if [`CompressedEdwardsY::decompress`] fails.
     #[must_use]
     pub fn decompress(bytes: &CompressedEdwardsY) -> CtOption<Self> {
         bytes.decompress().map(|point| Self(point.to_edwards()))
     }
 
-    /// Returns the encoding of `self`, as in RFC 8032, section 5.2.2.
+    /// Compress this point to [`CompressedEdwardsY`] format.
     #[must_use]
     pub fn compress(&self) -> CompressedEdwardsY {
         self.0.compress()
     }
 
-    /// Returns whether `self` is the identity.
+    /// Return whether this point is the identity element.
     #[must_use]
     pub fn is_identity(&self) -> Choice {
         self.0.is_identity()
     }
 
-    /// Returns `self + self`.
+    /// Add this point to itself.
     #[must_use]
     pub fn double(&self) -> Self {
         Self(self.0.double())
