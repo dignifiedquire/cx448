@@ -26,7 +26,7 @@ The arithmetic is a port of [libdecaf] by Mike Hamburg, with the same algorithms
 To import `cx448`, add the following to the dependencies section of your project's `Cargo.toml`:
 
 ```toml
-cx448 = "0.2.0-pre.0"
+cx448 = "0.2.0"
 ```
 
 X448 key agreement:
@@ -64,7 +64,7 @@ assert!(verifying_key.verify_raw(b"another message", &signature).is_err());
 This crate is `#![no_std]` compatible with `default-features = false`. The default feature `alloc` needs a global allocator, so a target without one disables the defaults and enables `zeroize` again:
 
 ```toml
-cx448 = { version = "0.2.0-pre.0", default-features = false, features = ["zeroize"] }
+cx448 = { version = "0.2.0", default-features = false, features = ["zeroize"] }
 ```
 
 | Feature | Default? | Description |

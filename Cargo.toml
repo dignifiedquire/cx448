@@ -1,6 +1,6 @@
 [package]
 name = "cx448"
-version = "0.2.0-pre.0"
+version = "0.2.0"
 categories = ["cryptography", "no-std"]
 description = "A pure-Rust implementation of Curve448: X448, Ed448 and Decaf448."
 documentation = "https://docs.rs/cx448"
