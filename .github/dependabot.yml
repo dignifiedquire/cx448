@@ -1,0 +1,18 @@
+version: 2
+updates:
+- package-ecosystem: cargo
+  directories:
+    - "/"
+    - "/checkct"
+  cooldown:
+    default-days: 7
+  schedule:
+    interval: daily
+  open-pull-requests-limit: 10
+- package-ecosystem: github-actions
+  directory: "/"
+  cooldown:
+    default-days: 7
+  schedule:
+    interval: weekly
+  open-pull-requests-limit: 10
