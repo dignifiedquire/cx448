@@ -45,8 +45,9 @@ pub fn x448_unchecked(scalar_bytes: [u8; 56], point_bytes: [u8; 56]) -> [u8; 56]
 
 /// Returns the shared u-coordinate, which is all zero for a point of low order.
 fn shared(secret: &XPrivateKey, public_key: &PublicKey) -> [u8; 56] {
-    let coordinate: Option<XCoordinate> = decaf_x448(&public_key.0, secret).into();
-    coordinate.map_or([0; 56], |coordinate| coordinate.0)
+    decaf_x448(&public_key.0, secret)
+        .unwrap_or(XCoordinate([0; 56]))
+        .0
 }
 
 /// The u-coordinate of a point on Curve448.

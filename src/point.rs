@@ -92,6 +92,14 @@ pub(crate) const DECAF_EDDSA_448_PRIVATE_BYTES: usize = DECAF_EDDSA_448_PUBLIC_B
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub struct XCoordinate(pub [u8; X_PUBLIC_BYTES]);
 
+impl ConditionallySelectable for XCoordinate {
+    fn conditional_select(a: &Self, b: &Self, choice: Choice) -> Self {
+        Self(array::from_fn(|i| {
+            u8::conditional_select(&a.0[i], &b.0[i], choice)
+        }))
+    }
+}
+
 /// An X448 private key.
 #[allow(missing_copy_implementations, reason = "it holds a private key")]
 #[derive(Clone)]
