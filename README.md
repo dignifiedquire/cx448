@@ -74,7 +74,7 @@ cx448 = { version = "0.2.0-pre.0", default-features = false, features = ["zeroiz
 | `group` |  | Implements the `Group` traits of [`group`] for Decaf448 and for the prime-order subgroup of Ed448-Goldilocks |
 | `hazmat` |  | **Unstable:** exposes the `hazmat` module with the internal field, scalar and point functions, named as in libdecaf |
 | `pkcs8` |  | Decodes Ed448 keys from PKCS#8 and SPKI, [RFC 8410], through [`pkcs8`] |
-| `rand_core` |  | Enables key and scalar generation from a random number generator of [`rand_core`] |
+| `rand_core` |  | Implements the `Generate` trait of [`crypto-common`] for the secret keys, and draws scalars and Decaf448 elements from a random number generator of [`rand_core`] |
 | `signature` |  | Implements the `Signer`, `Verifier` and prehash traits of [`signature`] for the Ed448 keys |
 | `zeroize` | ✓ | Clears secrets on drop, through [`zeroize`] |
 
@@ -170,6 +170,7 @@ Unless you explicitly state otherwise, any contribution intentionally submitted 
 [libdecaf]: https://sourceforge.net/projects/ed448goldilocks/
 [crrl]: https://github.com/pornin/crrl
 [`rand_core`]: https://docs.rs/rand_core
+[`crypto-common`]: https://docs.rs/crypto-common
 [`zeroize`]: https://docs.rs/zeroize
 [`signature`]: https://docs.rs/signature
 [`pkcs8`]: https://docs.rs/pkcs8

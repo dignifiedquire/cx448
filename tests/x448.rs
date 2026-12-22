@@ -179,6 +179,7 @@ fn points_of_low_order_are_refused_exactly_where_wycheproof_expects_a_zero_secre
 #[test]
 fn generated_keys_agree() {
     use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+    use cx448::Generate;
 
     let mut rng = ChaCha8Rng::from_seed([7; 32]);
     let ephemeral = EphemeralSecret::generate_from_rng(&mut rng);
@@ -199,6 +200,7 @@ fn generated_secrets_are_the_next_56_bytes_of_the_generator() {
         ChaCha8Rng,
         rand_core::{Rng, SeedableRng},
     };
+    use cx448::Generate;
 
     let mut rng = ChaCha8Rng::from_seed([8; 32]);
     let mut copy = ChaCha8Rng::from_seed([8; 32]);
@@ -226,6 +228,7 @@ fn generated_secrets_are_the_next_56_bytes_of_the_generator() {
 #[test]
 fn the_debug_output_of_a_generated_secret_does_not_depend_on_its_value() {
     use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+    use cx448::Generate;
 
     let mut rng = ChaCha8Rng::from_seed([9; 32]);
     assert_eq!(

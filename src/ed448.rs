@@ -103,16 +103,6 @@ impl SigningKey {
         Self::from(secret_key)
     }
 
-    /// Returns a signing key drawn from `rng`.
-    #[cfg(feature = "rand_core")]
-    pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut secret = [0; 57];
-        rng.fill_bytes(&mut secret);
-        let key = Self::from(&secret);
-        crate::point::decaf_bzero!(secret);
-        key
-    }
-
     /// Returns the bytes of the private key.
     #[must_use]
     pub fn to_bytes(&self) -> SecretKey {
@@ -178,6 +168,19 @@ impl SigningKey {
         self.keypair
             .decaf_ed448_keypair_sign(prehashed_message, Mode::Ed448ph, context)
             .map(Signature)
+    }
+}
+
+#[cfg(feature = "rand_core")]
+impl crypto_common::Generate for SigningKey {
+    fn try_generate_from_rng<R: rand_core::TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> Result<Self, R::Error> {
+        let mut secret = [0; 57];
+        let filled = rng.try_fill_bytes(&mut secret);
+        let key = filled.map(|()| Self::from(&secret));
+        crate::point::decaf_bzero!(secret);
+        key
     }
 }
 
