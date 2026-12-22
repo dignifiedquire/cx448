@@ -2,6 +2,7 @@
 #![doc = include_str!("../README.md")]
 #![deny(unsafe_code)]
 
+mod elligator;
 mod field;
 #[cfg(feature = "hazmat")]
 #[doc(hidden)]

@@ -1,5 +1,10 @@
 //! The internal functions, named as in libdecaf, without any stability guarantee.
 
+/// The Elligator 2 map onto the Decaf448 group and its inverse.
+pub mod elligator {
+    pub use crate::elligator::*;
+}
+
 /// The field of integers modulo `p = 2^448 - 2^224 - 1`.
 pub mod field {
     pub use crate::field::*;
