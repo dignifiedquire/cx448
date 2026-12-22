@@ -79,7 +79,9 @@ impl DecafPoint {
     pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 112];
         rng.fill_bytes(&mut bytes);
-        Self::from_uniform_bytes(&bytes)
+        let point = Self::from_uniform_bytes(&bytes);
+        crate::point::decaf_bzero!(bytes);
+        point
     }
 }
 
