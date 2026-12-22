@@ -6,6 +6,8 @@ mod field;
 #[cfg(feature = "hazmat")]
 #[doc(hidden)]
 pub mod hazmat;
+mod point;
+mod scalar;
 
 #[cfg(feature = "ff")]
 pub use ff;
