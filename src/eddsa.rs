@@ -61,24 +61,36 @@ pub enum Mode {
     Ed448ph,
 }
 
-/// The reasons signing or verification fails.
+/// Errors which may occur while processing signatures and keypairs.
+///
+/// This error may arise due to:
+///
+/// * Being given bytes with a length different to what was expected.
+///
+/// * A problem decompressing `R`, a curve point, in the `Signature`, or the curve point for
+///   a `VerifyingKey`.
+///
+/// * A problem with the format of `s`, a scalar, in the `Signature`. This is raised if the
+///   scalar is not reduced.
+///
+/// * Failure of a signature to satisfy the verification equation.
 #[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 pub enum SignatureError {
-    /// The context is longer than 255 bytes.
+    /// An Ed448 signature can only take up to 255 octets of context.
     PrehashedContextLength,
-    /// The public key does not belong to the private key.
+    /// A mismatched (public, secret) key pair.
     MismatchedPublicKey,
-    /// The bytes do not encode a public key.
+    /// The bytes are not a valid encoding of a `VerifyingKey`.
     InvalidPublicKeyBytes,
-    /// The second half of the signature is not a reduced scalar.
+    /// The scalar `s` of the signature is not reduced.
     InvalidSignatureSComponent,
-    /// The first half of the signature does not encode a point.
+    /// The point `R` of the signature could not be decompressed.
     InvalidSignatureRComponent,
-    /// The signature does not have 114 bytes.
+    /// An error in the length of bytes handed to a `Signature` constructor.
     InvalidSignatureLength,
-    /// The secret key does not have 57 bytes.
+    /// An error in the length of bytes handed to a `SigningKey` constructor.
     InvalidSecretKeyLength,
-    /// The signature does not belong to the message and the key.
+    /// The verification equation wasn't satisfied.
     Verify,
 }
 

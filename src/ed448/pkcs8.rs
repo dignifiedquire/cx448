@@ -13,10 +13,13 @@ use pkcs8::{
 
 use super::{PointBytes, SecretKey, SigningKey, VerifyingKey};
 
-/// The object identifier of Ed448, `id-Ed448` of RFC 8410, section 3.
+/// Algorithm [`ObjectIdentifier`] for the Ed448 digital signature algorithm (`id-Ed448`), as
+/// defined in [RFC8410 §3].
+///
+/// [RFC8410 §3]: https://www.rfc-editor.org/rfc/rfc8410#section-3
 pub const ED448_ALGORITHM_OID: ObjectIdentifier = ObjectIdentifier::new_unwrap("1.3.101.113");
 
-/// The algorithm identifier of Ed448, which has no parameters.
+/// Ed448 Algorithm Identifier.
 pub const ED448_ALGORITHM_ID: AlgorithmIdentifierRef<'static> = AlgorithmIdentifierRef {
     oid: ED448_ALGORITHM_OID,
     parameters: None,
