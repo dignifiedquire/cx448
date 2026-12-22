@@ -8,15 +8,17 @@ CHECKCT_JOBS = { value = "1", condition = { env_not_set = ["CHECKCT_JOBS"] } }
 RUSTFMT_CONFIG = "imports_granularity=Crate,group_imports=StdExternalCrate,reorder_imports=true,format_code_in_doc_comments=true"
 # The cfg that selects the limbs of 28 bits on a 64-bit host.
 LIMBS32 = "--cfg cpubits=\"32\""
+# The nightly toolchain of the fuzz targets, pinned so that a new one cannot break CI.
+FUZZ_TOOLCHAIN = { value = "nightly-2026-11-24", condition = { env_not_set = ["FUZZ_TOOLCHAIN"] } }
 
 # rustfmt does not find the field backends, which a macro declares, so each
-# formatting task names them as well.
+# formatting task names them as well, and the nested workspaces.
 [tasks.format]
 clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs fuzz/build.rs fuzz/src/*.rs fuzz/fuzz_targets/*.rs
 '''
 
 [tasks.format-check]
@@ -24,7 +26,7 @@ clear = true
 script_runner = "@shell"
 script = '''
 cargo fmt --all --check -- --config unstable_features=true --config "$RUSTFMT_CONFIG"
-rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs
+rustfmt --edition 2024 --check --config unstable_features=true --config "$RUSTFMT_CONFIG" src/field/arch_*.rs src/field/avx2.rs checkct/driver/src/*.rs fuzz/build.rs fuzz/src/*.rs fuzz/fuzz_targets/*.rs
 '''
 
 # The `env` of a task stays set for the tasks after it, so the tasks for limbs of 28 bits run
@@ -168,6 +170,34 @@ args = ["ctverify", "run", "--dir", ".", "--timeout", "120", "--jobs", "${CHECKC
 clear = true
 command = "sh"
 args = ["checkct/avx2.sh", "120", "control-flow,memory-access,dividend,divisor"]
+
+# Lints the fuzz targets, which build libdecaf from its submodule as `fuzz` does.
+[tasks.clippy-fuzz]
+clear = true
+cwd = "fuzz"
+command = "rustup"
+args = ["run", "${FUZZ_TOOLCHAIN}", "cargo", "clippy", "--locked", "--all-targets", "--", "-D", "warnings"]
+
+# Runs every fuzz target against libdecaf, from the seeds alone and for a fixed number of
+# inputs, so that two runs do the same work. Needs cargo-fuzz, the libdecaf submodule, python3
+# and a C compiler. With clang as the C compiler, libFuzzer sees the coverage of libdecaf as
+# well.
+[tasks.fuzz]
+clear = true
+dependencies = ["clippy-fuzz"]
+cwd = "fuzz"
+script_runner = "@shell"
+script = '''
+# A prebuilt cargo-fuzz defaults to the target it was built for, which need not be the host.
+host="$(rustup run "$FUZZ_TOOLCHAIN" rustc --version --verbose | sed -n 's/^host: //p')"
+for run in x448:40000 ed448_sign:20000 ed448_verify:40000 point_decode:30000 elligator:5000 scalar:300000 point_ops:40000 field:600000; do
+    target="${run%:*}"
+    corpus="target/corpus/$target"
+    rm -rf "$corpus"
+    mkdir -p "$corpus"
+    rustup run "$FUZZ_TOOLCHAIN" cargo fuzz run --sanitizer none --target "$host" "$target" "$corpus" "seeds/$target" -- -seed=448 -runs="${run#*:}" -timeout=60 || exit 1
+done
+'''
 
 # Audits the GitHub workflows, with the rules of .github/zizmor.yaml. It names the
 # directory, because some versions of zizmor also audit the workflows of submodules.
