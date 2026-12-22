@@ -13,7 +13,7 @@ use std::fs::File;
 use cx448::{
     Signature, SignatureError, SigningKey, VerifyingKey,
     ed448::SecretKey,
-    edwards::EdwardsScalarBytes,
+    edwards::{CompressedEdwardsY, EdwardsPoint, EdwardsScalarBytes},
     shake::{
         Shake256,
         digest::{ExtendableOutput, Update, XofReader},
@@ -165,6 +165,10 @@ fn byte_conversions_check_lengths_and_points() {
         Signature::try_from(&v.signature[..113]),
         Err(SignatureError::InvalidSignatureLength)
     );
+    assert_eq!(
+        Signature::try_from([v.signature.as_slice(), &[0]].concat().as_slice()),
+        Err(SignatureError::InvalidSignatureLength)
+    );
     let signature = Signature::from(v.signature);
     assert_eq!(signature.to_bytes(), v.signature);
     assert_eq!(signature.r_bytes(), &v.signature[..57]);
@@ -196,7 +200,42 @@ fn the_points_of_low_order_are_not_verifying_keys() {
             VerifyingKey::from_bytes(&bytes),
             Err(SignatureError::InvalidPublicKeyBytes)
         );
+        assert_eq!(
+            VerifyingKey::try_from(&bytes[..]),
+            Err(SignatureError::InvalidPublicKeyBytes)
+        );
     }
+}
+
+#[test]
+fn a_key_with_a_part_of_low_order_is_a_verifying_key_as_in_libdecaf() {
+    let mut order_two = [0xff; 57];
+    (order_two[0], order_two[28], order_two[56]) = (0xfe, 0xfe, 0x00);
+    let order_four = [0; 57];
+    let mut other_order_four = [0; 57];
+    other_order_four[56] = 0x80;
+    let decode = |bytes: [u8; 57]| -> EdwardsPoint {
+        CompressedEdwardsY(bytes)
+            .decompress_unchecked()
+            .unwrap()
+            .to_edwards()
+    };
+    let honest = SigningKey::from(&[7; 57]).verifying_key();
+    for bytes in [order_two, order_four, other_order_four] {
+        let mixed = decode(honest.to_bytes()) + decode(bytes);
+        assert!(!bool::from(mixed.is_torsion_free()));
+        let key = VerifyingKey::from_bytes(&mixed.compress().0).unwrap();
+        assert_ne!(key, honest);
+    }
+}
+
+#[test]
+fn verifying_keys_are_equal_exactly_when_their_bytes_are() {
+    let first = SigningKey::from(&[1; 57]).verifying_key();
+    let second = SigningKey::from(&[2; 57]).verifying_key();
+    assert_ne!(first.to_bytes(), second.to_bytes());
+    assert_ne!(first, second);
+    assert_eq!(first, VerifyingKey::from_bytes(first.as_bytes()).unwrap());
 }
 
 #[test]
@@ -220,6 +259,36 @@ fn a_signing_key_does_not_print_its_bytes() {
     let printed = format!("{signing_key:?}");
     assert!(!printed.contains("66, 66"));
     assert!(printed.contains("VerifyingKey"));
+}
+
+#[cfg(feature = "zeroize")]
+#[test]
+fn zeroize_clears_the_secret_of_a_signing_key_and_keeps_its_verifying_key() {
+    use zeroize::Zeroize;
+
+    let mut signing_key = SigningKey::from([7; 57]);
+    let verifying_key = signing_key.verifying_key();
+    signing_key.zeroize();
+    assert_eq!(signing_key.to_bytes(), [0; 57]);
+    assert_eq!(signing_key.verifying_key(), verifying_key);
+}
+
+#[cfg(feature = "rand_core")]
+#[test]
+fn a_generated_key_is_the_next_57_bytes_of_the_generator() {
+    use chacha20::{
+        ChaCha8Rng,
+        rand_core::{Rng, SeedableRng},
+    };
+
+    let mut rng = ChaCha8Rng::from_seed([9; 32]);
+    let mut copy = ChaCha8Rng::from_seed([9; 32]);
+    let mut drawn = [[0; 57]; 2];
+    for bytes in &mut drawn {
+        copy.fill_bytes(bytes);
+        assert_eq!(SigningKey::generate_from_rng(&mut rng).to_bytes(), *bytes);
+    }
+    assert_ne!(drawn[0], drawn[1]);
 }
 
 #[cfg(feature = "rand_core")]

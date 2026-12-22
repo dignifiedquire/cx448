@@ -1,5 +1,9 @@
+extern crate alloc;
+
+use alloc::vec;
 use core::array;
 
+use num_bigint::BigUint;
 use proptest::prelude::*;
 
 use super::{INVERSE_OF_STEPS, OUTER, INNER, invert, lzcnt};
@@ -35,6 +39,60 @@ fn invert_matches_the_fermat_chain_at_the_edges() {
     for bytes in cases {
         let x = element(&bytes);
         assert_eq!(invert(&x).serialize(), x.invert_fermat().serialize(), "{bytes:02x?}");
+    }
+}
+
+#[test]
+fn invert_matches_the_fermat_chain_and_the_integers_on_structured_inputs() {
+    let one = BigUint::from(1u8);
+    let p = (&one << 448u32) - (&one << 224u32) - &one;
+    let mut cases = vec![
+        &p - 1u8,
+        &p - 2u8,
+        (&p - 1u8) >> 1u32,
+        (&p + 1u8) >> 1u32,
+        p.sqrt(),
+    ];
+    for bit in 0u32..448 {
+        let power = &one << bit;
+        cases.extend([
+            power.clone(),
+            &power - 1u8,
+            &power + 1u8,
+            &p - &power,
+            (&p + &power) / 3u8,
+        ]);
+    }
+    let (mut previous, mut fibonacci) = (one.clone(), one.clone());
+    while fibonacci < p {
+        (previous, fibonacci) = (fibonacci.clone(), &previous + &fibonacci);
+        cases.push(previous.clone());
+    }
+    for x in &cases {
+        let x = x % &p;
+        let mut bytes = [0; 56];
+        let digits = x.to_bytes_le();
+        bytes[..digits.len()].copy_from_slice(&digits);
+        let x_element = element(&bytes);
+        let inverse = invert(&x_element);
+        assert_eq!(
+            inverse.serialize(),
+            x_element.invert_fermat().serialize(),
+            "{x:x}"
+        );
+        let product = (&x * BigUint::from_bytes_le(&inverse.serialize())) % &p;
+        assert_eq!(product, BigUint::from(u8::from(x != BigUint::ZERO)), "{x:x}");
+    }
+}
+
+#[test]
+fn invert_matches_the_fermat_chain_on_sums_that_are_not_reduced() {
+    let modulus = bytes_of(|i| if i == 28 { 0xfe } else { 0xff });
+    for bytes in [modulus, [0xff; 56], bytes_of(|i| 0x55 + 0x55 * u8::from(i % 2 == 0))] {
+        let x = element(&bytes);
+        let sum = x.add_nr(&x).add_nr(&x);
+        let expected = x.add(&x).add(&x).invert_fermat();
+        assert_eq!(invert(&sum).serialize(), expected.serialize(), "{bytes:02x?}");
     }
 }
 

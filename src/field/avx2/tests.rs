@@ -243,6 +243,64 @@ fn ladder_step_matches_at_the_boundary() {
 }
 
 #[test]
+fn mul_and_sqr_second_pair_match_with_the_largest_limbs_in_one_half() {
+    let low: Limbs28 = array::from_fn(|i| if i < 8 { LOOSE - 1 } else { 0 });
+    let high: Limbs28 = array::from_fn(|i| if i < 8 { 0 } else { LOOSE - 1 });
+    let ends: Limbs28 = array::from_fn(|i| {
+        if i % 8 == 0 || i % 8 == 7 {
+            LOOSE - 1
+        } else {
+            0
+        }
+    });
+    for a in [low, high, ends] {
+        for b in [low, high, ends, [LOOSE - 1; 16]] {
+            check_mul(&[a, b, a, b], &[b, b, a, a]);
+        }
+        check_sqr_second_pair(&[a, a, a, a]);
+    }
+}
+
+#[test]
+fn ladder_step_keeps_its_bounds_over_many_steps_from_the_largest_state() {
+    let one: Limbs28 = array::from_fn(|i| u32::from(i == 0));
+    for x1 in [[LOOSE - 1; 16], [MASK; 16], [REDUCED - 1; 16]] {
+        let base = x4(&[[0; 16], [0; 16], one, x1]);
+        let mut state = [[SUBTRAHEND - 1; 16]; 4];
+        for step in 0..448 {
+            check_ladder_step(&state, &x1);
+            let mut next = x4(&state);
+            next.ladder_step(&base, &mut LadderScratch::new(avx2()));
+            next.cond_swap_pairs(Choice::from(u8::from(step % 3 == 0)));
+            state = next.limbs();
+            assert!(is_below(&state, (1 << 28) + (1 << 10)), "step {step}");
+        }
+    }
+}
+
+cpubits::cpubits! {
+    16 | 32 => {}
+    64 => {
+        #[test]
+        fn new_converts_limbs_at_the_largest_value_of_its_bound() {
+            let top = (1 << 60) - 1;
+            let patterns: [[u64; 8]; 4] = [
+                [top; 8],
+                array::from_fn(|i| if i % 2 == 0 { top } else { 0 }),
+                array::from_fn(|i| if i == 7 { top } else { 1 }),
+                array::from_fn(|i| if i == 4 { top } else { (1 << 56) - 1 }),
+            ];
+            let elements = patterns.map(FieldElement::literal);
+            let packed = FieldElementX4::new(&elements, avx2());
+            assert!(is_below(&packed.limbs(), REDUCED));
+            for (unpacked, element) in packed.elements().iter().zip(&elements) {
+                assert_eq!(unpacked.serialize(), element.serialize());
+            }
+        }
+    }
+}
+
+#[test]
 fn weak_reduce_carries_out_of_every_limb() {
     let all = [[WIDE - 1; 16]; 4];
     check_weak_reduce(&all);

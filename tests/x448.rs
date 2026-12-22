@@ -89,6 +89,9 @@ fn key_agreement_matches_rfc_7748() {
     assert!(alice.diffie_hellman(&bob_public).was_contributory());
     assert_eq!(alice.as_bytes(), &ALICE_SECRET);
     assert_eq!(alice.as_ref(), ALICE_SECRET);
+    assert_eq!(alice.to_bytes(), ALICE_SECRET);
+    assert_eq!(alice.diffie_hellman(&bob_public).to_bytes(), SHARED);
+    assert_eq!(alice.diffie_hellman(&bob_public).as_ref(), SHARED);
 }
 
 #[test]
@@ -187,6 +190,66 @@ fn generated_keys_agree() {
         ephemeral.diffie_hellman(&recipient_public).as_bytes(),
         recipient.diffie_hellman(&ephemeral_public).as_bytes()
     );
+}
+
+#[cfg(feature = "rand_core")]
+#[test]
+fn generated_secrets_are_the_next_56_bytes_of_the_generator() {
+    use chacha20::{
+        ChaCha8Rng,
+        rand_core::{Rng, SeedableRng},
+    };
+
+    let mut rng = ChaCha8Rng::from_seed([8; 32]);
+    let mut copy = ChaCha8Rng::from_seed([8; 32]);
+    let mut drawn = [[0; 56]; 4];
+    for bytes in &mut drawn {
+        copy.fill_bytes(bytes);
+    }
+    assert_ne!(drawn[0], drawn[1]);
+    assert_ne!(drawn[2], drawn[3]);
+
+    for bytes in &drawn[..2] {
+        let secret = StaticSecret::generate_from_rng(&mut rng);
+        assert_eq!(secret.to_bytes(), *bytes);
+    }
+    for bytes in &drawn[2..] {
+        let secret = EphemeralSecret::generate_from_rng(&mut rng);
+        assert_eq!(
+            PublicKey::from(&secret),
+            PublicKey::from(&StaticSecret::from(*bytes))
+        );
+    }
+}
+
+#[cfg(feature = "rand_core")]
+#[test]
+fn the_debug_output_of_a_generated_secret_does_not_depend_on_its_value() {
+    use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+
+    let mut rng = ChaCha8Rng::from_seed([9; 32]);
+    assert_eq!(
+        format!("{:?}", EphemeralSecret::generate_from_rng(&mut rng)),
+        format!("{:?}", EphemeralSecret::generate_from_rng(&mut rng))
+    );
+    assert_eq!(
+        format!("{:?}", StaticSecret::generate_from_rng(&mut rng)),
+        format!("{:?}", StaticSecret::generate_from_rng(&mut rng))
+    );
+}
+
+#[cfg(feature = "zeroize")]
+#[test]
+fn zeroize_clears_a_secret_key_and_a_shared_secret() {
+    use zeroize::Zeroize;
+
+    let mut secret = StaticSecret::from(ALICE_SECRET);
+    let mut shared = secret.diffie_hellman(&PublicKey::from_bytes(&BOB_PUBLIC).unwrap());
+    assert_eq!(shared.as_bytes(), &SHARED);
+    secret.zeroize();
+    shared.zeroize();
+    assert_eq!(secret.to_bytes(), [0; 56]);
+    assert_eq!(shared.to_bytes(), [0; 56]);
 }
 
 #[test]

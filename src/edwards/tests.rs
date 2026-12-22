@@ -110,8 +110,14 @@ fn points_of_low_order_decode_only_unchecked() {
 
 #[test]
 fn invalid_encodings_do_not_decode() {
-    let mut non_canonical_y = [0xff; 57];
-    non_canonical_y[56] = 0;
+    let mut one_plus_modulus = [0; 56];
+    one_plus_modulus[28..].fill(0xff);
+    assert_eq!(
+        FieldElement::deserialize_reduce(&one_plus_modulus).serialize()[..],
+        IDENTITY[..56]
+    );
+    let mut non_canonical_y = [0; 57];
+    non_canonical_y[..56].copy_from_slice(&one_plus_modulus);
     let mut high_bits = IDENTITY;
     high_bits[56] = 0x01;
     let mut negative_zero = IDENTITY;

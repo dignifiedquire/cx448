@@ -76,11 +76,36 @@ const ORDER_MINUS_ONE_FACTORS: [(&str, u32); 9] = [
     ),
 ];
 
+fn is_probable_prime(n: &BigUint) -> bool {
+    let one = BigUint::from(1u8);
+    let bases = [2u8, 3, 5, 7, 11, 13, 17, 19, 23, 29, 31, 37].map(BigUint::from);
+    if bases.contains(n) {
+        return true;
+    }
+    if *n <= one || bases.iter().any(|base| n % base == BigUint::ZERO) {
+        return false;
+    }
+    let minus_one = n - &one;
+    let twos = minus_one.trailing_zeros().unwrap_or(0);
+    let odd_part = &minus_one >> twos;
+    bases.iter().all(|base| {
+        let mut power = base.modpow(&odd_part, n);
+        let mut is_witness_of_primality = power == one || power == minus_one;
+        for _ in 1..twos {
+            power = (&power * &power) % n;
+            is_witness_of_primality |= power == minus_one;
+        }
+        is_witness_of_primality
+    })
+}
+
 fn the_generator_has_the_full_order<F: PrimeField>() {
     let order_minus_one = order() - BigUint::from(1u8);
+    assert!(!is_probable_prime(&(&order_minus_one - 1u8)));
     let mut product = BigUint::from(1u8);
     for (prime, power) in ORDER_MINUS_ONE_FACTORS {
         let prime: BigUint = prime.parse().unwrap();
+        assert!(is_probable_prime(&prime), "{prime} is not prime");
         product *= prime.pow(power);
         let cofactor = &order_minus_one / &prime;
         assert_ne!(

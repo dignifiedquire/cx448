@@ -1,6 +1,7 @@
 //! The PKCS#8 and SPKI encodings of Ed448 keys, against the key files of OpenSSL's test data.
 
 #![cfg(feature = "pkcs8")]
+#![allow(clippy::unwrap_used, reason = "tests")]
 
 use cx448::{
     SigningKey, VerifyingKey,
@@ -30,6 +31,35 @@ fn replaced(der: &[u8], index: usize, byte: u8) -> Vec<u8> {
     let mut der = der.to_vec();
     der[index] = byte;
     der
+}
+
+fn sequence(body: &[u8]) -> Vec<u8> {
+    let length = u8::try_from(body.len()).unwrap();
+    let mut der = vec![0x30];
+    if length >= 0x80 {
+        der.push(0x81);
+    }
+    der.push(length);
+    der.extend_from_slice(body);
+    der
+}
+
+fn public_key_field() -> &'static [u8] {
+    &PKCS8_V2[PKCS8_V2.len() - 60..]
+}
+
+fn setup_private_key(version: u8, public_key_field: &[u8]) -> Vec<u8> {
+    sequence(&[&[0x02, 0x01, version][..], &PKCS8_V1[5..], public_key_field].concat())
+}
+
+fn setup_private_key_octets(octets: &[u8]) -> Vec<u8> {
+    let length = u8::try_from(octets.len()).unwrap();
+    sequence(&[&PKCS8_V1[2..12], &[0x04, length], octets].concat())
+}
+
+fn setup_public_key(bit_string: &[u8]) -> Vec<u8> {
+    let length = u8::try_from(bit_string.len()).unwrap();
+    sequence(&[&SPKI[2..9], &[0x03, length], bit_string].concat())
 }
 
 #[test]
@@ -100,14 +130,147 @@ fn malformed_public_keys_do_not_decode() {
     assert!(VerifyingKey::from_public_key_der(PKCS8_V1).is_err());
 }
 
+#[test]
+fn the_documents_have_the_layout_the_malformed_ones_are_built_from() {
+    assert_eq!(setup_private_key(0, &[]), PKCS8_V1);
+    assert_eq!(setup_private_key(1, public_key_field()), PKCS8_V2);
+    assert_eq!(public_key_field()[..3], [0x81, 0x3a, 0x00]);
+    assert_eq!(public_key_field()[3..], PUBLIC_KEY);
+    assert_eq!(setup_private_key_octets(&PKCS8_V1[14..]), PKCS8_V1);
+    assert_eq!(PKCS8_V1[14..16], [0x04, 0x39]);
+    assert_eq!(PKCS8_V1[16..], SECRET_KEY);
+    assert_eq!(setup_public_key(&SPKI[11..]), SPKI);
+    assert_eq!(SPKI[11], 0x00);
+    assert_eq!(SPKI[12..], PUBLIC_KEY);
+}
+
+#[test]
+fn the_version_says_whether_a_private_key_holds_its_public_key() {
+    let with_public_key_in_version_1 = setup_private_key(0, public_key_field());
+    assert!(SigningKey::from_pkcs8_der(&with_public_key_in_version_1).is_err());
+    let without_public_key_in_version_2 = setup_private_key(1, &[]);
+    assert!(SigningKey::from_pkcs8_der(&without_public_key_in_version_2).is_err());
+    let unknown_version = setup_private_key(2, public_key_field());
+    assert!(SigningKey::from_pkcs8_der(&unknown_version).is_err());
+}
+
+#[test]
+fn a_private_key_with_another_public_key_does_not_decode() {
+    for byte in 0..57 {
+        let mut field = public_key_field().to_vec();
+        field[3 + byte] ^= 1 << (byte % 8);
+        let der = setup_private_key(1, &field);
+        assert!(SigningKey::from_pkcs8_der(&der).is_err(), "byte {byte}");
+    }
+    for fill in [0x00, 0xff] {
+        let mut field = public_key_field().to_vec();
+        field[3..].fill(fill);
+        assert!(SigningKey::from_pkcs8_der(&setup_private_key(1, &field)).is_err());
+    }
+
+    let field = public_key_field();
+    let short = [&[0x81, 0x39][..], &field[2..59]].concat();
+    assert!(SigningKey::from_pkcs8_der(&setup_private_key(1, &short)).is_err());
+    let long = [&[0x81, 0x3b][..], &field[2..], &[0x00]].concat();
+    assert!(SigningKey::from_pkcs8_der(&setup_private_key(1, &long)).is_err());
+    let empty = [0x81, 0x01, 0x00];
+    assert!(SigningKey::from_pkcs8_der(&setup_private_key(1, &empty)).is_err());
+}
+
+#[test]
+fn a_public_key_with_unused_bits_does_not_decode() {
+    assert_eq!(PUBLIC_KEY[56].trailing_zeros(), 7);
+    for unused in 1..8 {
+        let mut field = public_key_field().to_vec();
+        field[2] = unused;
+        let der = setup_private_key(1, &field);
+        assert!(SigningKey::from_pkcs8_der(&der).is_err(), "{unused}");
+        let der = replaced(SPKI, 11, unused);
+        assert!(VerifyingKey::from_public_key_der(&der).is_err(), "{unused}");
+    }
+}
+
+#[test]
+fn a_private_key_that_is_not_one_octet_string_of_57_bytes_does_not_decode() {
+    let secret = &PKCS8_V1[16..];
+    let long_form_length = [&[0x04, 0x81, 0x39][..], secret].concat();
+    let no_inner_octet_string = secret.to_vec();
+    let trailing_byte = [&[0x04, 0x39][..], secret, &[0x00]].concat();
+    let short = [&[0x04, 0x38][..], &secret[..56]].concat();
+    let long = [&[0x04, 0x3a][..], secret, &[0x00]].concat();
+    for octets in [
+        long_form_length,
+        no_inner_octet_string,
+        trailing_byte,
+        short,
+        long,
+    ] {
+        let der = setup_private_key_octets(&octets);
+        assert!(SigningKey::from_pkcs8_der(&der).is_err(), "{octets:02x?}");
+    }
+}
+
+#[test]
+fn a_public_key_of_another_length_does_not_decode() {
+    let key = &SPKI[11..];
+    let short = setup_public_key(&key[..57]);
+    assert!(VerifyingKey::from_public_key_der(&short).is_err());
+    let long = setup_public_key(&[key, &[0x00]].concat());
+    assert!(VerifyingKey::from_public_key_der(&long).is_err());
+    let empty = setup_public_key(&[0x00]);
+    assert!(VerifyingKey::from_public_key_der(&empty).is_err());
+}
+
+#[test]
+fn the_points_of_low_order_do_not_decode_as_public_keys() {
+    let mut identity = [0; 57];
+    identity[0] = 0x01;
+    let mut order_two = [0xff; 57];
+    (order_two[0], order_two[28], order_two[56]) = (0xfe, 0xfe, 0x00);
+    let order_four = [0; 57];
+    let mut other_order_four = [0; 57];
+    other_order_four[56] = 0x80;
+    for bytes in [identity, order_two, order_four, other_order_four] {
+        let der = setup_public_key(&[&[0x00][..], &bytes[..]].concat());
+        assert!(VerifyingKey::from_public_key_der(&der).is_err());
+    }
+}
+
+#[test]
+fn bytes_after_a_document_do_not_decode() {
+    for der in [PKCS8_V1, PKCS8_V2] {
+        assert!(SigningKey::from_pkcs8_der(&[der, &[0x00]].concat()).is_err());
+        assert!(SigningKey::from_pkcs8_der(&[der, der].concat()).is_err());
+    }
+    assert!(VerifyingKey::from_public_key_der(&[SPKI, &[0x00]].concat()).is_err());
+    assert!(VerifyingKey::from_public_key_der(&[SPKI, SPKI].concat()).is_err());
+}
+
 #[cfg(feature = "alloc")]
 mod encoding {
     use cx448::{
-        SigningKey,
-        pkcs8::{EncodePrivateKey, EncodePublicKey},
+        SigningKey, VerifyingKey,
+        pkcs8::{DecodePrivateKey, DecodePublicKey, EncodePrivateKey, EncodePublicKey},
     };
 
     use super::{PKCS8_V1, SECRET_KEY, SPKI};
+
+    #[test]
+    fn keys_round_trip_through_their_documents() {
+        for seed in [0x00, 0x5a, 0xff] {
+            let key = SigningKey::from([seed; 57]);
+            let document = key.to_pkcs8_der().unwrap();
+            assert_eq!(
+                SigningKey::from_pkcs8_der(document.as_bytes()).unwrap(),
+                key
+            );
+            let document = key.verifying_key().to_public_key_der().unwrap();
+            assert_eq!(
+                VerifyingKey::from_public_key_der(document.as_bytes()).unwrap(),
+                key.verifying_key()
+            );
+        }
+    }
 
     #[test]
     fn a_private_key_encodes_as_openssl_writes_it() {

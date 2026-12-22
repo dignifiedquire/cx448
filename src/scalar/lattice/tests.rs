@@ -107,6 +107,149 @@ fn split_gives_a_short_fraction_at_the_edges() {
     }
 }
 
+fn inverse(x: &BigInt) -> BigInt {
+    x.modpow(&(order() - 2), &order())
+}
+
+fn reduce(x: &BigInt) -> BigInt {
+    ((x % order()) + order()) % order()
+}
+
+fn setup_structured_scalars() -> Vec<BigInt> {
+    let (one, l) = (BigInt::from(1), order());
+    let power = |bits: u32| &one << bits;
+    let mut cases = Vec::new();
+
+    let sizes: [(u32, u32); 12] = [
+        (1, 223),
+        (223, 1),
+        (222, 223),
+        (223, 222),
+        (223, 223),
+        (224, 1),
+        (1, 224),
+        (112, 223),
+        (223, 112),
+        (200, 223),
+        (223, 221),
+        (150, 150),
+    ];
+    for (i, (numerator_bits, denominator_bits)) in (0u32..).zip(sizes) {
+        for delta in [-1i32, 0, 1, 3] {
+            let numerator = power(numerator_bits) - delta - 2 * i;
+            let denominator = power(denominator_bits) - 1 - 2 * delta.unsigned_abs();
+            let k = reduce(&(numerator * inverse(&denominator)));
+            cases.extend([reduce(&-&k), k]);
+        }
+    }
+
+    let half = (power(446) - 1u32).sqrt();
+    for (numerator, denominator) in [
+        (half.clone(), half.clone()),
+        (&half - 1, &half + 1),
+        (power(223), power(223) - 1),
+    ] {
+        let k = reduce(&(numerator * inverse(&denominator)));
+        cases.extend([reduce(&-&k), k]);
+    }
+
+    for m in 2u32..12 {
+        cases.extend([inverse(&BigInt::from(m)), &l / m + 1, reduce(&-(&l / m))]);
+        cases.extend((1..m).map(|a| &l * a / m));
+    }
+
+    let golden = &l * 1_000_000_000_000_000_000u64 / 1_618_033_988_749_894_848u64;
+    cases.extend([golden.clone(), &golden + 1, &l - &golden]);
+    let (mut previous, mut fibonacci) = (one.clone(), one.clone());
+    while fibonacci < l {
+        (previous, fibonacci) = (fibonacci.clone(), &previous + &fibonacci);
+    }
+    cases.extend([
+        previous.clone(),
+        &l - &previous,
+        reduce(&(&previous * inverse(&(&fibonacci - &l)))),
+    ]);
+
+    for bits in (0u32..446).step_by(5) {
+        cases.extend([
+            power(bits),
+            reduce(&-power(bits)),
+            power(bits) + 1,
+            reduce(&(power(bits) - 1)),
+        ]);
+    }
+    cases
+}
+
+fn steps(k: &Scalar) -> u32 {
+    let (mut low, mut high) = (0, MAX_STEPS);
+    assert!(split_within(k, high).is_some());
+    while low < high {
+        let middle = (low + high) / 2;
+        if split_within(k, middle).is_some() {
+            high = middle;
+        } else {
+            low = middle + 1;
+        }
+    }
+    low
+}
+
+#[test]
+fn split_gives_a_short_fraction_of_structured_scalars() {
+    let cases = setup_structured_scalars();
+    let mut signs = [0; 4];
+    for k in &cases {
+        assert!(*k >= BigInt::from(0) && *k < order(), "{k}");
+        assert_split(k);
+        let (c0, c1) = split_non_secret(&scalar(k)).unwrap();
+        signs[usize::from(c0.is_negative) + 2 * usize::from(c1.is_negative)] += 1;
+    }
+    assert!(cases.len() > 500);
+    assert!(signs.iter().all(|count| *count > 20), "{signs:?}");
+}
+
+#[test]
+fn split_takes_less_than_half_of_the_allowed_steps_on_structured_scalars() {
+    let most = setup_structured_scalars()
+        .iter()
+        .step_by(4)
+        .map(|k| steps(&scalar(k)))
+        .max()
+        .unwrap();
+    assert!(most > 100 && most < MAX_STEPS / 2, "{most}");
+}
+
+#[test]
+fn split_of_a_scalar_not_below_the_order_is_congruent_or_none() {
+    let (one, l) = (BigInt::from(1), order());
+    let cases = [
+        l.clone(),
+        &l + 1,
+        &l * 2 - 1,
+        &one << 446u32,
+        &one << 447u32,
+        (&one << 447u32) + (&one << 446u32),
+        (&one << 448u32) - (&one << 224u32),
+        (&one << 448u32) - 2,
+        (&one << 448u32) - 1,
+    ];
+    let mut congruent = 0;
+    for k in &cases {
+        let mut limbs = [0; 7];
+        let digits = k.to_u64_digits().1;
+        limbs[..digits.len()].copy_from_slice(&digits);
+        let Some((c0, c1)) = split_non_secret(&Scalar::literal(limbs)) else {
+            continue;
+        };
+        congruent += 1;
+        let (c0, c1) = (value(&c0), value(&c1));
+        assert_eq!(reduce(&(&c0 - &c1 * k)), BigInt::from(0), "{k}");
+        assert_ne!(reduce(&c1), BigInt::from(0), "{k}");
+    }
+    assert!(congruent >= 3 && congruent < cases.len(), "{congruent}");
+}
+
 #[test]
 fn split_of_zero_and_of_one_is_the_second_basis_vector() {
     for k in [0u8, 1] {

@@ -70,6 +70,25 @@ fn prehash_signing_and_verifying_match_rfc_8032() {
 }
 
 #[test]
+fn a_signing_key_verifies_only_its_own_signature_on_the_signed_message() {
+    let key = SigningKey::from(&VECTORS[0].secret_key);
+    let other = SigningKey::from(&VECTORS[1].secret_key);
+    let signature: Signature = key.sign(b"message");
+    assert!(key.verify(b"message", &signature).is_ok());
+    assert!(key.verify(b"another message", &signature).is_err());
+    assert!(other.verify(b"message", &signature).is_err());
+
+    let of_other: Signature = other.sign(b"message");
+    assert!(key.verify(b"message", &of_other).is_err());
+    let mut changed = signature.to_bytes();
+    changed[0] ^= 1;
+    assert!(
+        key.verify(b"message", &Signature::from_bytes(&changed))
+            .is_err()
+    );
+}
+
+#[test]
 fn a_prehash_of_another_length_is_an_error() {
     let key = SigningKey::from(&VECTORS[0].secret_key);
     let signature: Signature = key.sign_prehash(&[0; 64]).unwrap();

@@ -1,5 +1,9 @@
+extern crate alloc;
+
 mod vectors;
 mod wycheproof;
+
+use alloc::format;
 
 use hex_literal::hex;
 use proptest::prelude::*;
@@ -611,6 +615,18 @@ fn a_context_of_256_bytes_is_rejected() {
         ),
         Err(SignatureError::PrehashedContextLength)
     );
+}
+
+#[test]
+fn the_debug_output_of_a_private_key_does_not_depend_on_its_value() {
+    assert_eq!(
+        format!("{:?}", PrivateKey([0x42; 57])),
+        format!("{:?}", PrivateKey([0; 57]))
+    );
+    let keypair = Keypair::decaf_ed448_derive_keypair(&PrivateKey([0x42; 57]));
+    let printed = format!("{keypair:?}");
+    assert!(!printed.contains("66, 66"));
+    assert!(printed.contains("EddsaPoint"));
 }
 
 #[cfg(feature = "zeroize")]

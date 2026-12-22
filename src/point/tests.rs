@@ -1,6 +1,9 @@
+extern crate alloc;
+
 mod vectors;
 mod wycheproof;
 
+use alloc::{format, vec, vec::Vec};
 use core::array;
 
 use hex_literal::hex;
@@ -21,7 +24,7 @@ use super::{
 use crate::field::avx2::Avx2;
 use crate::{
     field::{FieldElement, SER_BYTES},
-    scalar::{SCALAR_SER_BYTES, Scalar, Word},
+    scalar::{SCALAR_SER_BYTES, Scalar, Word, lattice},
 };
 
 fn scalar() -> impl Strategy<Value = Scalar> {
@@ -501,12 +504,15 @@ fn eddsa_decoding_rejects_bad_encodings() {
     let decode = |enc: &[u8; 57]| {
         bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*enc)).is_some())
     };
-    let mut high_bits = EDDSA_BASE;
-    high_bits[56] |= 0x01;
-    assert!(!decode(&high_bits));
-    let mut non_canonical = [0xff; 57];
-    non_canonical[56] = 0;
-    assert!(!decode(&non_canonical));
+    for bit in 0..7 {
+        let mut high_bits = EDDSA_BASE;
+        high_bits[56] |= 1 << bit;
+        assert!(!decode(&high_bits), "bit {bit}");
+    }
+    let mut modulus = [0xff; 57];
+    (modulus[28], modulus[56]) = (0xfe, 0);
+    assert!(decode(&[0; 57]));
+    assert!(!decode(&modulus));
     let mut off_curve = EDDSA_BASE;
     off_curve[0] ^= 1;
     let mut rejected = 0;
@@ -515,6 +521,76 @@ fn eddsa_decoding_rejects_bad_encodings() {
         rejected += u32::from(!decode(&off_curve));
     }
     assert!(rejected > 64 && rejected < 192);
+}
+
+#[test]
+fn eddsa_decoding_rejects_a_y_coordinate_of_the_modulus_or_more() {
+    let decode = |enc: &[u8; 57]| {
+        bool::from(Point::point_decode_like_eddsa_and_mul_by_ratio(&EddsaPoint(*enc)).is_some())
+    };
+    let mut rejected = 0;
+    for low_byte in 1..=120 {
+        for sign in [0, 0x80] {
+            let mut canonical = [0; 57];
+            (canonical[0], canonical[56]) = (low_byte, sign);
+            let mut plus_modulus = [0xff; 57];
+            plus_modulus[..28].fill(0);
+            (plus_modulus[0], plus_modulus[56]) = (low_byte - 1, sign);
+            let reduced = FieldElement::deserialize_reduce(plus_modulus.first_chunk().unwrap());
+            assert_eq!(reduced.serialize()[..], canonical[..56]);
+            if decode(&canonical) {
+                assert!(!decode(&plus_modulus), "{low_byte} {sign}");
+                rejected += 1;
+            }
+        }
+    }
+    assert!(rejected > 50, "{rejected}");
+}
+
+#[test]
+fn eddsa_decoding_returns_only_points_of_the_prime_order_subgroup() {
+    let mut order = Scalar::ZERO.sub(&Scalar::ONE).encode();
+    order[0] += 1;
+    let is_identity =
+        |p: &Point| bool::from(p.point_valid() & p.x.eq(&FieldElement::ZERO) & p.y.eq(&p.z));
+    let decode = |y: [u8; 56], sign: u8| {
+        let mut encoded = [0; 57];
+        encoded[..56].copy_from_slice(&y);
+        encoded[56] = sign;
+        Option::<Point>::from(Point::point_decode_like_eddsa_and_mul_by_ratio(
+            &EddsaPoint(encoded),
+        ))
+    };
+    let small = |low_byte: u8| array::from_fn(|i| if i == 0 { low_byte } else { 0 });
+    let minus = |low_byte: u8| {
+        FieldElement::ZERO
+            .sub(&FieldElement::deserialize_reduce(&small(low_byte)))
+            .serialize()
+    };
+
+    let mut decoded = 0;
+    for y in (2..=40).map(small).chain([minus(2), minus(3)]) {
+        for sign in [0, 0x80] {
+            let Some(p) = decode(y, sign) else { continue };
+            decoded += 1;
+            assert!(!is_identity(&p));
+            assert!(is_identity(&double_and_add(&p, &order)), "{y:02x?} {sign}");
+        }
+    }
+    assert!(decoded > 20, "{decoded}");
+
+    for sign in [0, 0x80] {
+        let order_four = decode(small(0), sign).unwrap();
+        assert!(is_identity(&order_four));
+    }
+}
+
+#[test]
+fn the_debug_output_of_a_private_key_does_not_depend_on_its_value() {
+    assert_eq!(
+        format!("{:?}", XPrivateKey([0x42; 56])),
+        format!("{:?}", XPrivateKey([0; 56]))
+    );
 }
 
 #[test]
@@ -649,25 +725,34 @@ fn x448_reports_a_zero_output() {
 }
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-fn edge_coordinates() -> [[u8; 56]; 5] {
+fn edge_coordinates() -> [[u8; 56]; 13] {
     let minus_one = FieldElement::ZERO.sub(&FieldElement::ONE);
+    let two = FieldElement::ONE.add(&FieldElement::ONE);
     [
         [0; 56],
         FieldElement::ONE.serialize(),
+        two.serialize(),
+        minus_one.sub(&FieldElement::ONE).serialize(),
         minus_one.serialize(),
+        array::from_fn(|i| if i == 28 { 0xfe } else { 0xff }),
+        array::from_fn(|i| if i < 28 { 0 } else { 0xff }),
+        array::from_fn(|i| if i < 28 { 0xff } else { 0 }),
+        array::from_fn(|i| u8::from(i == 28)),
         DECAF_X448_BASE_POINT.0,
+        [0x55; 56],
+        [0xaa; 56],
         [0xff; 56],
     ]
 }
 
 #[cfg(all(target_arch = "x86_64", target_feature = "sse2"))]
-fn edge_private_keys() -> [[u8; 56]; 5] {
+fn edge_private_keys() -> [[u8; 56]; 7] {
     let (mut low, mut high) = ([0; 56], [0; 56]);
     low[0] = 0xff;
     high[55] = 0xff;
     let mut both = low;
     both[55] = 0xff;
-    [[0; 56], low, high, both, [0xff; 56]]
+    [[0; 56], low, high, both, [0x55; 56], [0xaa; 56], [0xff; 56]]
 }
 
 #[test]
@@ -779,6 +864,73 @@ fn base_double_scalarmul_eq_non_secret_agrees_with_the_full_size_scalars_at_the_
             );
         }
     }
+}
+
+fn setup_structured_second_scalars() -> Vec<Scalar> {
+    let (one, three) = (Scalar::ONE, Scalar::set_unsigned(3));
+    let large = power_of_two(223).sub(&one);
+    let fractions = [
+        (one, large),
+        (large, one),
+        (large.sub(&three), large),
+        (power_of_two(222).add(&one), large),
+        (power_of_two(112), power_of_two(223).sub(&three)),
+        (one, three),
+        (three, Scalar::set_unsigned(5)),
+        (power_of_two(223), large.sub(&three)),
+    ];
+    let mut scalars = vec![
+        Scalar::ZERO,
+        one,
+        Scalar::ZERO.sub(&one),
+        power_of_two(445),
+        one.halve(),
+    ];
+    for (numerator, denominator) in fractions {
+        let k = numerator.mul(&denominator.invert().unwrap());
+        scalars.extend([k, Scalar::ZERO.sub(&k)]);
+    }
+    scalars
+}
+
+#[test]
+fn base_double_scalarmul_eq_non_secret_agrees_with_the_full_size_scalars_on_structured_scalars() {
+    let one = Scalar::ONE;
+    let points = [
+        Point::BASE.point_scalarmul(&Scalar::set_unsigned(7)),
+        Point::BASE
+            .point_scalarmul(&Scalar::set_unsigned(12_345))
+            .point_debugging_torque(),
+        Point::IDENTITY,
+    ];
+    let targets = [
+        one,
+        power_of_two(224),
+        power_of_two(225).sub(&one),
+        power_of_two(225),
+        power_of_two(225).add(&one),
+        power_of_two(445),
+        Scalar::ZERO.sub(&power_of_two(225)),
+    ];
+    let mut signs = [0; 4];
+    for (i, b) in setup_structured_second_scalars().iter().enumerate() {
+        let (c0, c1) = lattice::split_non_secret(b).unwrap();
+        signs[usize::from(c0.is_negative) + 2 * usize::from(c1.is_negative)] += 1;
+        let inverse = c1.abs.invert().unwrap();
+        let p = &points[i % points.len()];
+        let firsts = [
+            Scalar::ZERO,
+            targets[i % targets.len()].mul(&inverse),
+            Scalar::ZERO.sub(&targets[(i + 3) % targets.len()].mul(&inverse)),
+        ];
+        for a in &firsts {
+            let sum = Point::base_double_scalarmul_non_secret(a, p, b);
+            assert!(sums_to(a, p, b, &sum), "{i}");
+            assert!(!sums_to(a, p, b, &sum.point_add(&Point::BASE)), "{i}");
+            assert!(!sums_to(&a.add(&one), p, b, &sum), "{i}");
+        }
+    }
+    assert!(signs.iter().all(|count| *count > 0), "{signs:?}");
 }
 
 #[test]
