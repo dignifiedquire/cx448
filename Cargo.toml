@@ -44,7 +44,7 @@ zeroize = ["dep:zeroize", "shake/zeroize"]
 
 [dev-dependencies]
 chacha20 = { version = "0.10", features = ["rng"] }
-criterion = { version = "0.7", default-features = false, features = ["cargo_bench_support"] }
+criterion = { version = "0.8", default-features = false, features = ["cargo_bench_support"] }
 fiat-crypto = { version = "0.3", default-features = false }
 hex = { version = "0.4", features = ["serde"] }
 hex-literal = "1"
