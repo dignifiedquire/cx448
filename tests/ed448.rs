@@ -280,6 +280,7 @@ fn a_generated_key_is_the_next_57_bytes_of_the_generator() {
         ChaCha8Rng,
         rand_core::{Rng, SeedableRng},
     };
+    use cx448::Generate;
 
     let mut rng = ChaCha8Rng::from_seed([9; 32]);
     let mut copy = ChaCha8Rng::from_seed([9; 32]);
@@ -295,6 +296,7 @@ fn a_generated_key_is_the_next_57_bytes_of_the_generator() {
 #[test]
 fn a_generated_key_signs_and_verifies() {
     use chacha20::{ChaCha8Rng, rand_core::SeedableRng};
+    use cx448::Generate;
 
     let mut rng = ChaCha8Rng::from_seed([9; 32]);
     let signing_key = SigningKey::generate_from_rng(&mut rng);

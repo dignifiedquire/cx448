@@ -19,6 +19,8 @@ mod scalar;
 mod scalars;
 pub mod x448;
 
+#[cfg(feature = "rand_core")]
+pub use crypto_common::Generate;
 pub use decaf::{DecafPoint, DecodeError};
 pub use ed448::{Signature, SignatureError, SigningKey, VerifyingKey};
 pub use edwards::EdwardsPoint;

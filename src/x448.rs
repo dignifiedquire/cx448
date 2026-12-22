@@ -146,20 +146,23 @@ impl fmt::Debug for SharedSecret {
 pub struct EphemeralSecret(XPrivateKey);
 
 impl EphemeralSecret {
-    /// Returns a secret key drawn from `rng`.
-    #[cfg(feature = "rand_core")]
-    pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut bytes = [0; 56];
-        rng.fill_bytes(&mut bytes);
-        let secret = Self(XPrivateKey(bytes));
-        crate::point::decaf_bzero!(bytes);
-        secret
-    }
-
     /// Returns the secret shared with the holder of `public_key`, and consumes the key.
     #[must_use]
     pub fn diffie_hellman(self, public_key: &PublicKey) -> SharedSecret {
         SharedSecret(shared(&self.0, public_key))
+    }
+}
+
+#[cfg(feature = "rand_core")]
+impl crypto_common::Generate for EphemeralSecret {
+    fn try_generate_from_rng<R: rand_core::TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> Result<Self, R::Error> {
+        let mut bytes = [0; 56];
+        let filled = rng.try_fill_bytes(&mut bytes);
+        let key = filled.map(|()| Self(XPrivateKey(bytes)));
+        crate::point::decaf_bzero!(bytes);
+        key
     }
 }
 
@@ -175,16 +178,6 @@ impl fmt::Debug for EphemeralSecret {
 pub struct StaticSecret(XPrivateKey);
 
 impl StaticSecret {
-    /// Returns a secret key drawn from `rng`.
-    #[cfg(feature = "rand_core")]
-    pub fn generate_from_rng<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
-        let mut bytes = [0; 56];
-        rng.fill_bytes(&mut bytes);
-        let secret = Self(XPrivateKey(bytes));
-        crate::point::decaf_bzero!(bytes);
-        secret
-    }
-
     /// Returns the secret shared with the holder of `their_public`.
     #[must_use]
     pub fn diffie_hellman(&self, their_public: &PublicKey) -> SharedSecret {
@@ -213,6 +206,19 @@ impl From<[u8; 56]> for StaticSecret {
 impl AsRef<[u8]> for StaticSecret {
     fn as_ref(&self) -> &[u8] {
         self.0.as_bytes()
+    }
+}
+
+#[cfg(feature = "rand_core")]
+impl crypto_common::Generate for StaticSecret {
+    fn try_generate_from_rng<R: rand_core::TryCryptoRng + ?Sized>(
+        rng: &mut R,
+    ) -> Result<Self, R::Error> {
+        let mut bytes = [0; 56];
+        let filled = rng.try_fill_bytes(&mut bytes);
+        let key = filled.map(|()| Self(XPrivateKey(bytes)));
+        crate::point::decaf_bzero!(bytes);
+        key
     }
 }
 
