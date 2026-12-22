@@ -9,6 +9,7 @@ mod field;
 pub mod hazmat;
 mod point;
 mod scalar;
+pub mod x448;
 
 #[cfg(feature = "ff")]
 pub use ff;
