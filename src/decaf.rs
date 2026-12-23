@@ -160,6 +160,12 @@ impl DecafPoint {
     /// # Implementation
     ///
     /// Uses [`DecafPoint::from_uniform_bytes`] on 112 bytes of the RNG.
+    ///
+    /// # Trait function of the same name
+    ///
+    /// With the `group` feature this type also implements `Group::random`, which takes any
+    /// `Rng` and never returns the identity. A plain call selects this function. Name the
+    /// trait, as in `<DecafPoint as Group>::random(rng)`, to get the other one.
     #[cfg(feature = "rand_core")]
     pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
         let mut bytes = [0; 112];
