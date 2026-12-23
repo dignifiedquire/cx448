@@ -89,6 +89,13 @@ macro_rules! scalar_type {
             /// # Returns
             ///
             /// A random scalar. The distribution is uniform up to a bias below `2^-446`.
+            ///
+            /// # Trait function of the same name
+            ///
+            /// With the `ff` feature this type also implements `Field::random`, which takes
+            /// any `Rng` and draws a different number of bytes. A plain call selects this
+            /// function. Name the trait, as in `<Self as Field>::random(rng)`, to get the
+            /// other one.
             #[cfg(feature = "rand_core")]
             pub fn random<R: rand_core::CryptoRng + ?Sized>(rng: &mut R) -> Self {
                 let mut bytes = [0; 2 * SCALAR_SER_BYTES];
