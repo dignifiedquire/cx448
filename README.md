@@ -78,6 +78,8 @@ cx448 = { version = "0.2.0", default-features = false, features = ["zeroize"] }
 | `signature` |  | Implements the `Signer`, `Verifier` and prehash traits of [`signature`] for the Ed448 keys |
 | `zeroize` | ✓ | Clears secrets on drop, through [`zeroize`] |
 
+With `rand_core` the scalars and `DecafPoint` have an inherent function `random`, which a plain call selects over the function of the same name in the `ff` and `group` traits. Code that is generic over those traits names the trait, as in `<DecafPoint as Group>::random(rng)`.
+
 ## Backends
 
 The arithmetic is implemented by one of the following backends:
@@ -104,6 +106,8 @@ The value is `16`, `32` or `64`.
 ## Documentation
 
 Documentation is available [here](https://docs.rs/cx448).
+
+[MIGRATION.md](MIGRATION.md) lists what changes for code written against version 0.1.
 
 ## Compatibility Policies
 
