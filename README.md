@@ -117,17 +117,48 @@ The `hazmat` module is exempt from semantic versioning. Its functions follow lib
 
 ## Safety
 
-- **Constant time.** The functions that take secrets have no secret-dependent branches, memory accesses or divisions, except that the function `x448` branches on whether its result is zero. CI checks this on the compiled code of the ported functions and of the key types, with [BINSEC] for x86-64, AArch64, three Arm Cortex-M targets and RISC-V with 32-bit and 64-bit words, and with the Wasmcop backend of [ctverify] for WebAssembly. The property belongs to the compiled code, so it is established for these targets and the compiler CI uses, and not for others. Verification takes only public inputs and is variable-time.
-- **Unsafe code.** The crate denies `unsafe` code. The only exception is the AVX2 module, which calls SIMD intrinsics after it has detected AVX2.
-- **Secrets.** With the `zeroize` feature, which is on by default, the key types and the named temporaries that held secrets are cleared. Copies that the compiler leaves on the stack when it moves a value are out of reach of this. Without the feature nothing is cleared.
-- **Comparison with libdecaf.** CI fuzzes the ported functions against libdecaf and compares each output.
+**Constant time**
+
+- The functions that take secrets are written without secret-dependent branches, memory accesses or divisions.
+- The one exception is `x448`, which branches on whether its result is zero.
+- CI analyses the compiled code of a fixed set of probes with [BINSEC], for x86-64, AArch64, three Arm Cortex-M targets and RISC-V with 32-bit and 64-bit words.
+- For WebAssembly, CI samples the same probes with the Wasmcop backend of [ctverify]. That is evidence and not a proof.
+- The result holds for these probes and targets, built with one pinned nightly compiler and the features `ff`, `hazmat` and `zeroize`.
+- Verification takes only public inputs and is variable-time.
+
+**Unsafe code**
+
+- The crate denies `unsafe` code.
+- The only exception is the AVX2 module, which calls SIMD intrinsics after it has detected AVX2.
+
+**Secrets**
+
+- With the default feature `zeroize`, the types `SigningKey`, `StaticSecret`, `EphemeralSecret` and `SharedSecret` clear their secret on drop.
+- The functions clear the named temporaries that held secrets.
+- A byte array that a function returns, such as from `to_bytes`, belongs to the caller.
+- Copies that the compiler leaves on the stack when it moves a value are out of reach.
+- The private key types of the `hazmat` module are cleared only on request.
+- Without the feature nothing is cleared.
+
+**Comparison with libdecaf**
+
+- CI fuzzes the ported functions against libdecaf and compares each output.
 
 ## Validation Criteria
 
-- **X448:** the function `x448` returns no shared secret when the result is zero, which is the check RFC 7748 asks for, and `PublicKey::from_bytes` refuses the public keys of low order. `diffie_hellman` returns the all-zero secret in that case, and `SharedSecret::was_contributory` reports it.
-- **Ed448 signatures** are rejected when the scalar `S` is not below the group order, so signatures are not malleable.
-- **Ed448 verifying keys** are rejected when they encode one of the four points of low order. RFC 8032 decodes them, and under such a key the all-zero signature verifies every message. A key that is the sum of a valid key and a point of low order is accepted, as RFC 8032 allows.
-- **Ed448 signatures with an `R` of low order** are treated as libdecaf treats them: the identity and the point of order two are rejected, and the two points of order four decode. Only the holder of the private key can make such a signature.
+**X448**
+
+- `x448` returns no shared secret when the result is all zero. [RFC 7748] makes that check optional.
+- `PublicKey::from_bytes` refuses the public keys of low order.
+- `diffie_hellman` returns the all-zero secret in that case.
+- `SharedSecret::was_contributory` returns whether the secret has a nonzero byte.
+
+**Ed448**
+
+- A signature is rejected when its scalar `S` is not below the group order, so signatures are not malleable.
+- A verifying key is rejected when it encodes one of the four points of low order. RFC 8032 decodes them, and under such a key the all-zero signature verifies every message.
+- A verifying key that is the sum of a valid key and a point of low order is accepted, as RFC 8032 allows.
+- A signature with an `R` of low order is treated as in libdecaf: the identity and the point of order two are rejected, and the two points of order four decode. Only the holder of the private key can make such a signature.
 
 The group of Ed448-Goldilocks has order `4 * l` for a prime `l`. `EdwardsPoint` computes correctly on all of it, and `EdwardsSubgroupPoint` is a point that is known to lie in the subgroup of order `l`. Only that subgroup and Decaf448 implement the `group` traits, because the scalars act as a field on a group of prime order only.
 
